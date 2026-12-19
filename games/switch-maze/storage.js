@@ -33,14 +33,14 @@ function deletePlayer(id) {
 function setCurrentPlayer(id) { saveData.current = id; persist(); }
 function currentPlayer() { return saveData.players.find(p => p.id === saveData.current) || null; }
 
-// 점수 = 클리어 1000 + 처치한 적 × 100 + 남은 시간 보너스(기준 시간보다 빨리 간 초 × 10)
+// 점수 = 클리어 1000 + 처치 점수(적 체력 1당 50) + 보물 상자 보너스 + 남은 시간 보너스(기준 시간보다 빨리 간 초 × 10)
 const PAR_TIME = [120, 360, 600, 1200]; // 단계별 기준 시간(초)
-function calcScore(levelIndex, seconds, killPts) {   // killPts: 처치 점수 단위 (황금 금고 처치는 2)
-  return 1000 + killPts * 100 + Math.max(0, Math.round((PAR_TIME[levelIndex] - seconds) * 10));
+function calcScore(levelIndex, seconds, killPts, bonus = 0) {   // killPts: 처치 점수 (점 단위)
+  return 1000 + killPts + bonus + Math.max(0, Math.round((PAR_TIME[levelIndex] - seconds) * 10));
 }
-function addScore(levelIndex, seconds, kills, killPts = kills) {
+function addScore(levelIndex, seconds, kills, killPts = kills * 100, bonus = 0) {
   const p = currentPlayer();
-  const score = calcScore(levelIndex, seconds, killPts);
+  const score = calcScore(levelIndex, seconds, killPts, bonus);
   if (!p) return { score, rank: null };
   const rec = { playerId: p.id, level: levelIndex, score, time: Math.round(seconds * 10) / 10, kills, date: new Date().toLocaleDateString('ko-KR') };
   saveData.scores.push(rec);

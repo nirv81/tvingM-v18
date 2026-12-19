@@ -13,6 +13,7 @@ const LEVEL_CONFIG = [
 //  boost: 점프가 높아지는 효과 → 더블 점프 문이 있는 방에는 안 나오게 (더블 점프 없이 넘으면 안 되니까)
 //  hard: 까다로운 방(가시 방)에서는 너무 어려워서 안 나오게
 //  easy: 1단계에도 나와도 되는 쉬운 효과
+//  start: 시작 방에도 나와도 되는 효과 (30개 바이옴 모두 효과가 있어서, 시작 방은 이것만)
 const BIOME_FX = {
   7:  { id: 'heat',    hard: true },
   20: { id: 'lava',    hard: true },
@@ -28,7 +29,23 @@ const BIOME_FX = {
   25: { id: 'flicker', easy: true, hard: true },
   18: { id: 'slowmo',  easy: true },
   14: { id: 'quantum', hard: true },
-  29: { id: 'gold',    easy: true },
+  29: { id: 'gold',    easy: true, enemies: true },   // 적이 있는 방에만 (적 2~3마리로 맞춤)
+  // v1.1.0 (FJ 요청: 나머지 15개 바이옴도)
+  0:  { id: 'vines',   boost: true, hard: true },     // 벽 점프로 높이 올라갈 수 있음
+  1:  { id: 'spores',  easy: true, start: true },
+  2:  { id: 'flood',   hard: true },
+  3:  { id: 'rockfall', hard: true },
+  5:  { id: 'harvest', easy: true, start: true },
+  8:  { id: 'thorns',  hard: true, easy: true },
+  9:  { id: 'roots',   hard: true },
+  10: { id: 'lasers',  hard: true },
+  13: { id: 'camera',  hard: true },
+  15: { id: 'conveyor', hard: true },
+  17: { id: 'nano' },
+  19: { id: 'magnet',  hard: true },
+  21: { id: 'crystal', easy: true, start: true },
+  23: { id: 'bell',    easy: true, start: true },
+  26: { id: 'alchemy', boost: true, hard: true },     // 큰 점프가 걸릴 수 있음
 };
 const HARD_RATIO = 0.2;     // 플랫포밍이 까다로운 방의 비율
 const ENEMY_RATIO = 0.3;    // 적이 나오는 방의 비율
@@ -160,11 +177,17 @@ function tryGenerate(cfg, rnd) {
   // 바이옴 효과 제한: 더블 점프 문 양쪽 방은 점프가 높아지는 효과 금지, 가시 방은 어려운 효과 금지, 1단계는 쉬운 효과만
   const jumpRooms = new Set(); for (const e of edges) if (e.lock === 'jump') { jumpRooms.add(e.a); jumpRooms.add(e.b); }
   const biomeOk = (id, b) => { const fx = BIOME_FX[b]; if (!fx) return true;
-    return !(fx.boost && jumpRooms.has(id)) && !(fx.hard && hardRooms.includes(id)) && !(cfg.easy && !fx.easy) && id !== path[0]; };
+    return !(fx.boost && jumpRooms.has(id)) && !(fx.hard && hardRooms.includes(id)) && !(cfg.easy && !fx.easy) && !(id === path[0] && !fx.start) &&
+           !(fx.enemies && !enemies[id]); };
   for (const id of Object.keys(rooms)) {
     deco[id] = Math.floor(rnd() * 5);
-    let b; do b = Math.floor(rnd() * BIOME_COUNT); while (!biomeOk(id, b));
+    let b, n = 0; do b = Math.floor(rnd() * BIOME_COUNT); while (!biomeOk(id, b) && ++n < 500);
     biome[id] = b;
+    if (BIOME_FX[b]?.id === 'gold') {   // 황금 금고: 적 2~3마리 (보물 상자 자리 4열 왼쪽은 비움)
+      const want = 2 + Math.floor(rnd() * 2), used = new Set(enemies[id].map(e => e.col));
+      for (const col of shuffle([5, 6, 9, 10, 11])) if (enemies[id].length < want && !used.has(col)) enemies[id].push({ kind: pick(ENEMY_KINDS), col });
+      enemies[id] = enemies[id].slice(0, 3);
+    }
   }
   const potions = {};
   const potionCount = Math.max(1, Math.round(cfg.rooms * POTION_ROOM_RATIO));
