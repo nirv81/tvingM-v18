@@ -191,7 +191,7 @@ function updateEnemies(dt) {
       }
       case 'swoop': {
         if (e.state === 'sleep') {
-          if (Math.hypot(dx, dy) < 190 || (Math.abs(dx) < 110 && dy > 0)) { e.state = 'wake'; e.t = 0; enemySfx(e, 'act', 'wake'); }
+          if (Math.hypot(dx, dy) < 190 || (Math.abs(dx) < 110 && dy > 0) || e.t > 3.5) { e.state = 'wake'; e.t = 0; enemySfx(e, 'act', 'wake'); }
         } else if (e.state === 'wake') {
           if (e.t > 0.35) { e.state = 'fly'; e.t = 0; }
         } else {
@@ -526,7 +526,7 @@ function drawEnemies() {
 // ---------- v1.1.0: 적 30종 모두 다른 움직임 (같은 계열 안의 변형) ----------
 // 방패병봇: 서 있는 동안(기절 아니면) 바라보는 쪽에서 온 공격은 막힘. 위에서 내려찍기·뒤·총알 뒤쪽은 통함
 function shieldBlocks(e, fromX, down) {
-  if (e.T.v !== 'shield' || down || e.state === 'stun') return false;
+  if (e.T.v !== 'shield' || down || e.state === 'stun' || e.state === 'windup') return false;   // 돌진 준비(0.5초) 중엔 방패를 내림
   return Math.sign(fromX - (e.x + e.w / 2)) === e.dir;
 }
 // 궤도광선기 레이저가 주인공에 닿는지
@@ -556,7 +556,7 @@ function hover(e, dt, tx, ty, k = 2.5) {   // 날아다니는 적: 목표 지점
   e.vx = Math.max(-lim, Math.min(lim, e.vx)); e.vy = Math.max(-lim, Math.min(lim, e.vy));
   return moveBox(e, e.vx * dt + e.kbx * dt, e.vy * dt);
 }
-function phaseCycle(e, k) {   // 음파봇·로켓폭격기·파멸의핵 공통: 보였다 사라졌다 하며 따라옴. 다시 나타나는 순간 true
+function phaseCycle(e, k) {   // 음파봇 (v1.3.1부터 사라지는 적은 음파봇 하나): 보였다 사라졌다 하며 따라옴. 다시 나타나는 순간 true
   const cyc = e.t % 3.8, was = e.ghost;
   e.ghost = cyc > 2.4;
   e.alpha = e.ghost ? 0.15 : cyc < 0.3 ? cyc / 0.3 : 0.9;
@@ -597,7 +597,7 @@ const VARIANTS = {
   },
   // 번개드론: 깨어나면 주인공 옆 높이에 떠 있다가, 번쩍인 뒤 가로로 빠르게 돌진
   dash(e, dt, k) {
-    if (e.state === 'sleep') { if (Math.hypot(k.dx, k.dy) < 200) { e.state = 'wake'; e.t = 0; enemySfx(e, 'act', 'wake'); } return; }
+    if (e.state === 'sleep') { if (Math.hypot(k.dx, k.dy) < 200 || e.t > 3.5) { e.state = 'wake'; e.t = 0; enemySfx(e, 'act', 'wake'); } return; }
     if (e.state === 'wake') { if (e.t > 0.35) { e.state = 'hover'; e.t = 0; } return; }
     idleIfOdd(e, 'hover', 'warn', 'dash');
     if (e.state === 'hover') {
@@ -729,15 +729,29 @@ const VARIANTS = {
     if (!e.ghost && cyc > 1.2 && !e.rang) { e.rang = true; enemySfx(e, 'act'); for (let i = 0; i < 8; i++) { const a = i * Math.PI / 4; shoot(e, k.cx + Math.cos(a) * 50, k.cy + Math.sin(a) * 50, 150, { kind: 'shot', noWall: false }); } }
     if (cyc < 1) e.rang = false;
   },
-  // 로켓폭격기: 다시 나타날 때마다 유도 로켓
+  // 로켓폭격기 (v1.3.1: 사라지지 않음): 주인공 머리 위 비스듬한 곳을 좌우로 오가다, 깜빡인 뒤 유도 로켓
   rocket(e, dt, k) {
-    const { appear, sp, d } = phaseCycle(e, k); phaseMove(e, dt, k, sp, d);
-    if (appear) { enemySfx(e, 'act'); shoot(e, k.pcx, k.pcy, 170, { kind: 'homing', home: 1.6, life: 2.6, w: 12, h: 12 }); }
+    idleIfOdd(e, 'idle', 'warn', 'dip');
+    if (!e.side) e.side = k.dx > 0 ? -1 : 1;
+    // 쏜 뒤에는 주인공 쪽으로 낮게 내려와 1.3초 머묾 (이때 검으로 벨 수 있음)
+    const low = e.state === 'dip';
+    hover(e, dt, Math.max(TS + 40, Math.min(W - TS - 40, k.pcx + e.side * (low ? 55 : 130))), Math.max(TS + 40, k.pcy - (low ? 20 : 110)), low ? 2.4 : 1.6);
+    e.dir = Math.sign(k.dx) || e.dir;
+    if (e.state === 'idle' && e.t > 2.4) { e.state = 'warn'; e.t = 0; enemySfx(e, 'act', 'charge'); }
+    else if (e.state === 'warn' && e.t > 0.5) { shoot(e, k.pcx, k.pcy, 170, { kind: 'homing', home: 1.6, life: 2.6, w: 12, h: 12 }); enemySfx(e, 'act', 'eshot'); e.state = 'dip'; e.t = 0; }
+    else if (e.state === 'dip' && e.t > 1.3) { e.state = 'idle'; e.t = 0; e.side = -e.side; }   // 반대쪽으로 자리를 바꿈
   },
-  // 파멸의핵: 둘레에 파편 3개가 돌고, 사라지면 파편도 사라짐. 벤 파편은 2초 뒤 다시 생김
+  // 파멸의핵 (v1.3.1: 사라지지 않음): 둘레에 파편 3개가 돌며 천천히 다가옴. 4초마다 잠깐 멈췄다 빠르게 밀고 들어옴. 벤 파편은 2초 뒤 다시 생김
   orbit(e, dt, k) {
-    const { appear, sp, d } = phaseCycle(e, k); phaseMove(e, dt, k, sp * 0.8, d);
-    if (appear) enemySfx(e, 'act');
+    idleIfOdd(e, 'idle', 'warn', 'rush');
+    const d = Math.hypot(k.dx, k.dy) || 1;
+    e.dir = Math.sign(k.dx) || e.dir;
+    const sp = e.state === 'warn' ? 0 : e.state === 'rush' ? k.T.speed * 2.2 : k.T.speed * 0.7;
+    if (e.state === 'idle' && e.t > 4) { e.state = 'warn'; e.t = 0; enemySfx(e, 'act'); }
+    else if (e.state === 'warn' && e.t > 0.6) { e.state = 'rush'; e.t = 0; }
+    else if (e.state === 'rush' && e.t > 0.7) { e.state = 'idle'; e.t = 0; }
+    e.x += (k.dx / d * sp + e.kbx) * dt; e.y += k.dy / d * sp * dt;
+    e.x = Math.max(0, Math.min(W - e.w, e.x)); e.y = Math.max(TS, Math.min(RH - TS - e.h, e.y));
     const mine = bullets.filter(b => b.owner === e).length;
     if (mine < 3 && (e.orbT = (e.orbT || 0) - dt) <= 0) {
       e.orbT = mine === 0 && !e.orbInit ? 0 : 2; e.orbInit = true;
@@ -891,7 +905,7 @@ function drawEnemyExtras(e, x, y) {
     ctx.fillStyle = 'rgba(150,220,255,.55)'; ctx.fillRect(fx, y + 2, 4, e.h - 4);
     ctx.fillStyle = 'rgba(255,255,255,.8)'; ctx.fillRect(fx + (e.dir > 0 ? 3 : 0), y + 4, 1, e.h - 8);
   }
-  if ((T.v === 'lunge' || T.v === 'flame' || T.v === 'dash') && (e.state === 'windup' || e.state === 'warn')) {
+  if (['lunge', 'flame', 'dash', 'rocket', 'orbit'].includes(T.v) && (e.state === 'windup' || e.state === 'warn')) {
     ctx.fillStyle = '#ff3b3b'; ctx.font = 'bold 18px sans-serif'; ctx.textAlign = 'center'; ctx.fillText('!', x + e.w / 2, y - 8); ctx.textAlign = 'left';
   }
   if (T.v === 'burrow' && e.state === 'under') {   // 땅속에서 움직이는 흙더미
