@@ -136,8 +136,10 @@ function tryGenerate(cfg, rnd) {
   for (const id of Object.keys(rooms)) { deco[id] = Math.floor(rnd() * 5); biome[id] = Math.floor(rnd() * BIOME_COUNT); }
   const potions = {};
   const potionCount = Math.max(1, Math.round(cfg.rooms * POTION_ROOM_RATIO));
-  for (const id of shuffle(Object.keys(rooms).filter(id => id !== path[0])).slice(0, potionCount))
+  for (const id of shuffle(Object.keys(rooms).filter(id => id !== path[0] && !hardRooms.includes(id))).slice(0, potionCount))
     potions[id] = { kind: rnd() < 0.7 ? 'half' : 'full', taken: false };
+  // 까다로운 방(가시 방)에는 건너가야 할 이유가 있도록 항상 회복 아이템을 둠 (가시 위 발판 쪽, 위치는 game.js)
+  for (const id of hardRooms) potions[id] = { kind: rnd() < 0.5 ? 'half' : 'full', taken: false, hard: true };
 
   return {
     name: cfg.name,

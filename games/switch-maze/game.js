@@ -15,7 +15,15 @@ const COLORS = { red: '#e5484d', blue: '#3e8ef7', green: '#30a46c', yellow: '#f5
 const NAMES = { red: '빨강', blue: '파랑', green: '초록' };
 const OPP = { N: 'S', S: 'N', W: 'E', E: 'W' };
 const OBJ = { x: 12.5 * TS, y: 8.5 * TS };      // 방 안의 스위치·아이템·별 위치 (오른쪽 바닥)
-const POTION_SPOT = { x: 1.5 * TS, y: 8.5 * TS }; // 방에 놓인 회복 아이템 위치 (왼쪽 바닥)
+const POTION_SPOT = { x: 1.5 * TS, y: 8.5 * TS }; // 보통 방에 놓인 회복 아이템 위치 (왼쪽 바닥)
+// 가시 방의 회복 아이템: 가시 위 가운데 발판에 올라서야 닿는 자리 (발판을 건너야 하는 이유)
+const HARD_POTION_SPOT = {
+  stones:  { x: 7.5 * TS, y: 5.5 * TS },   // 가운데 높은 발판 위
+  moving:  { x: 6.5 * TS, y: 6.5 * TS },   // 두 움직이는 발판 사이 위 (발판을 타고 지나가며)
+  crumble: { x: 6.5 * TS, y: 6.5 * TS },   // 두 번째 무너지는 발판 위
+  blink:   { x: 8 * TS,   y: 6.5 * TS },   // 가운데 파란 깜빡 발판 위
+};
+const potionSpot = id => (isHard(id) ? HARD_POTION_SPOT[level.hardType[id]] : POTION_SPOT);
 const MAX_HP = 10;           // 체력 10 = 하트 5개 (하트 반 칸 = 1)
 const HIT_DMG = 2;           // 적·가시에 닿으면 하트 1개
 const POTION = { half: { name: '50% 회복', key: 'Q', color: '#4ade80', heal: MAX_HP / 2 },
@@ -447,7 +455,7 @@ function updateFx(dt) {
 // 회복 아이템: 방에 놓인 것 + 적이 떨어뜨린 것
 function updateItems(dt) {
   const pot = level.potions[roomId];
-  if (pot && !pot.taken && touching(POTION_SPOT)) pickPotion(pot);
+  if (pot && !pot.taken && touching(potionSpot(roomId))) pickPotion(pot);
   for (const d of level.drops[roomId] || []) {
     if (d.taken) continue;
     if (!solidAt(d.x, d.y + 10) && !oneWayAt(Math.floor((d.y + 10) / TS), Math.floor(d.x / TS))) { d.vy = Math.min(d.vy + GRAVITY * dt, MAX_FALL); d.y += d.vy * dt; }
@@ -714,7 +722,7 @@ function drawRoom(dt = 0) {
   }
   // 회복 아이템
   const pot = level.potions[roomId];
-  if (pot && !pot.taken) drawPotion(POTION_SPOT.x, POTION_SPOT.y, pot.kind);
+  if (pot && !pot.taken) { const sp = potionSpot(roomId); drawPotion(sp.x, sp.y, pot.kind); }
   for (const d of level.drops[roomId] || []) if (!d.taken) drawPotion(d.x, d.y, d.kind);
   drawEnemies();
   drawRobot(player);
