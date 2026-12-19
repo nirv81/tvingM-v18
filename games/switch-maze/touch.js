@@ -94,7 +94,7 @@
       b.classList.add('on');
       // 조이패드와 같은 규칙: 첫 화면·일시정지에서 A = 고르기, 클리어·게임 오버에서 A = 다시, Ⅱ = 단계 선택
       const ended = state === 'clear' || state === 'over';
-      const c = code === 'Space' ? (state === 'menu' || state === 'pause' ? 'Enter' : ended ? 'KeyR' : 'Space')
+      const c = code === 'Space' ? (state === 'menu' || state === 'pause' || state === 'quit' ? 'Enter' : ended ? 'KeyR' : 'Space')
               : code === 'Escape' && ended ? 'Enter' : code;
       b.dataset.sent = c; keyDown(c);
       navigator.vibrate?.(8);
