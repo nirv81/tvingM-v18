@@ -513,20 +513,21 @@ function swordBox() {
 function heroFrame(p) {
   const aiming = hasGun && p.shootT > 0;
   if (p.attack > 0) return p.attackDown ? 'jump' : 'slash';
-  if (aiming) return !p.onGround ? 'gunjump' : Math.abs(p.vx) > 20 ? 'gunrun' : 'gun';
+  if (aiming) return !p.onGround ? 'gunjump' : Math.abs(p.vx) > 20 ? 'gunwalk' : 'gun';
   if (p.dashT > 0) return 'run';
   if (!p.onGround) return 'jump';
-  return Math.abs(p.vx) > 20 ? 'run' : 'idle';
+  return Math.abs(p.vx) > 20 ? 'walk' : 'idle';
 }
 function drawHeroImage(name, cx, bottom, facing, opts = {}) {
   const img = SPR.hero[name];
   if (!img || !img.width) return false;
-  const k = (opts.scale || 1) * HERO_SCALE, w = img.width * k, h = img.height * k, ax = HERO_FRAMES[name] * k;
+  const S = HERO_STRIPS[name], fw = S ? S.w : img.width, fi = S ? (opts.frame || 0) % S.n : 0;
+  const k = (opts.scale || 1) * HERO_SCALE, w = fw * k, h = img.height * k, ax = HERO_FRAMES[name] * k;
   ctx.save();
   ctx.translate(cx, bottom);
   if (opts.rot) ctx.rotate(opts.rot * facing);
   ctx.scale(facing * (opts.sx || 1), opts.sy || 1);
-  ctx.drawImage(opts.white ? SPR.heroWhite[name] : img, -ax, -h, w, h);
+  ctx.drawImage(opts.white ? SPR.heroWhite[name] : img, fi * fw, 0, fw, img.height, -ax, -h, w, h);
   ctx.restore();
   return true;
 }
@@ -550,7 +551,8 @@ function drawRobot(p) {
   }
   const run = name === 'run' || name === 'gunrun';
   const bob = run && p.onGround ? -Math.abs(Math.sin(p.walkT * 18)) * 2.5 : name === 'idle' || name === 'gun' ? Math.sin(performance.now() / 260) * 0.6 : 0;
-  const opts = { rot: p.dashT > 0 ? 0.18 : run ? 0.04 : 0, sy: name === 'idle' ? 1 + Math.sin(performance.now() / 260) * 0.015 : 1 };
+  // 걷기 프레임은 달린 시간에 맞춰 넘김 (초당 14프레임 ≈ 발걸음과 이동 속도가 맞음)
+  const opts = { rot: p.dashT > 0 ? 0.18 : run ? 0.04 : 0, sy: name === 'idle' ? 1 + Math.sin(performance.now() / 260) * 0.015 : 1, frame: Math.floor(p.walkT * 14) };
   if (!drawHeroImage(name, cx, bottom + bob, f, opts)) { ctx.fillStyle = '#f2e8d5'; ctx.fillRect(x, y, p.w, p.h); }
   // 발 부스터 불꽃 (공중)
   if (!p.onGround && p.vy < 0) {
@@ -679,6 +681,7 @@ function drawAmbient(dt) {
   ambient = ambient.filter(q => q.y > -20 && q.y < RH + 20 && q.t < (a === 'stars' ? 5 : 8));
 }
 
+function drawMisc(k, x, y, w, h) { const im = SPR.misc[k]; if (!im?.width) return false; ctx.drawImage(im, x, y, w, h); return true; }
 function drawRoom(dt = 0) {
   const B = BIOMES[level.biome[roomId]];
   ctx.save();
@@ -690,33 +693,42 @@ function drawRoom(dt = 0) {
     const v = tiles[r][c], x = c * TS, y = r * TS;
     if (v === 1) {
       // 벽은 배경 그림(buildBackground)에 미리 그려 둠
-    } else if (v === 2) {
-      ctx.fillStyle = '#5b4a6a'; ctx.fillRect(x, y, TS, TS);
-      ctx.strokeStyle = COLORS.jump; ctx.lineWidth = 2; ctx.strokeRect(x + 3, y + 3, TS - 6, TS - 6);
-    } else if (v === 3) {
-      ctx.fillStyle = '#c9cbd6';
-      for (let k = 0; k < 4; k++) { ctx.beginPath(); ctx.moveTo(x + k * 10, y + TS); ctx.lineTo(x + k * 10 + 5, y + 12); ctx.lineTo(x + k * 10 + 10, y + TS); ctx.fill(); }
-      ctx.fillStyle = '#e5484d'; for (let k = 0; k < 4; k++) ctx.fillRect(x + k * 10 + 4, y + 12, 2, 4);
-    } else if (v === 4) {
+    } else if (v === 2) {                         // 더블 점프 문
+      if (!drawMisc('gate', x, y, TS, TS)) {
+        ctx.fillStyle = '#5b4a6a'; ctx.fillRect(x, y, TS, TS);
+        ctx.strokeStyle = COLORS.jump; ctx.lineWidth = 2; ctx.strokeRect(x + 3, y + 3, TS - 6, TS - 6);
+      }
+    } else if (v === 3) {                         // 가시
+      if (!drawMisc('spike', x - 1, y + 12, TS + 2, TS - 12)) {
+        ctx.fillStyle = '#c9cbd6';
+        for (let k = 0; k < 4; k++) { ctx.beginPath(); ctx.moveTo(x + k * 10, y + TS); ctx.lineTo(x + k * 10 + 5, y + 12); ctx.lineTo(x + k * 10 + 10, y + TS); ctx.fill(); }
+      }
+    } else if (v === 4) {                         // 밟으면 부서지는 발판
       const cr = crumbles[r + ',' + c];
       if (cr?.gone > 0) { ctx.strokeStyle = 'rgba(168,162,158,.3)'; ctx.setLineDash([4, 4]); ctx.strokeRect(x + 2, y + 2, TS - 4, 12); ctx.setLineDash([]); continue; }
-      const sh = cr ? (Math.random() - 0.5) * 4 : 0;
-      ctx.fillStyle = '#8a7f72'; ctx.fillRect(x + sh, y, TS, 14);
-      ctx.strokeStyle = '#3d3630'; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(x + 10 + sh, y); ctx.lineTo(x + 16 + sh, y + 8); ctx.lineTo(x + 26 + sh, y + 14); ctx.stroke();
-    } else if (v === 5 || v === 6) {
+      const sh = cr ? (Math.random() - 0.5) * 4 : 0, im = SPR.misc.crumble;
+      if (im?.width) ctx.drawImage(im, 0, 0, im.width, im.height * 0.42, x + sh, y, TS, 16);
+      else { ctx.fillStyle = '#8a7f72'; ctx.fillRect(x + sh, y, TS, 14); }
+    } else if (v === 5 || v === 6) {              // 켜졌다 꺼지는 블록
       const ph = (roomT + (v === 6 ? 2 : 0)) % 4, on = ph < 2.5, warn = on && ph > 1.9 && Math.floor(ph * 12) % 2;
-      ctx.fillStyle = v === 5 ? '#f472b6' : '#60a5fa';
       ctx.globalAlpha = on ? (warn ? 0.35 : 1) : 0.15;
-      ctx.fillRect(x + 1, y, TS - 2, 12); ctx.globalAlpha = 1;
-    } else if (typeof v === 'string') {
-      ctx.fillStyle = '#111'; ctx.fillRect(x, y, TS, TS);
-      ctx.fillStyle = COLORS[v.slice(4)]; ctx.fillRect(x + 4, y + 4, TS - 8, TS - 8);
-      ctx.fillStyle = 'rgba(0,0,0,.35)'; ctx.fillRect(x + 14, y + 12, 12, 10); ctx.fillRect(x + 17, y + 8, 6, 6);  // 자물쇠 모양
+      if (!drawMisc(v === 5 ? 'blink' : 'blink2', x, y - 1, TS, 15)) { ctx.fillStyle = v === 5 ? '#f472b6' : '#60a5fa'; ctx.fillRect(x + 1, y, TS - 2, 12); }
+      ctx.globalAlpha = 1;
+    } else if (typeof v === 'string') {           // 잠긴 문: 스위치 색 테두리·불빛
+      const col = COLORS[v.slice(4)];
+      if (drawMisc('lock', x, y, TS, TS)) {
+        ctx.strokeStyle = col; ctx.lineWidth = 3; ctx.strokeRect(x + 1.5, y + 1.5, TS - 3, TS - 3);
+        ctx.globalAlpha = 0.55 + Math.sin(roomT * 4) * 0.25; ctx.fillStyle = col; ctx.fillRect(x + 15, y + 6, 10, 4); ctx.globalAlpha = 1;
+      } else {
+        ctx.fillStyle = '#111'; ctx.fillRect(x, y, TS, TS);
+        ctx.fillStyle = col; ctx.fillRect(x + 4, y + 4, TS - 8, TS - 8);
+      }
     }
   }
-  for (const pl of plats) {
-    ctx.fillStyle = '#c0c6cc'; ctx.fillRect(pl.x, pl.y, pl.w, 12);
-    ctx.fillStyle = '#7ce0f0'; ctx.fillRect(pl.x + 4, pl.y + 4, pl.w - 8, 3);
+  for (const pl of plats) {                       // 움직이는 발판
+    const im = SPR.misc.mplat;
+    if (im?.width) ctx.drawImage(im, pl.x - 3, pl.y - 2, pl.w + 6, Math.min(22, (pl.w + 6) * im.height / im.width));
+    else { ctx.fillStyle = '#c0c6cc'; ctx.fillRect(pl.x, pl.y, pl.w, 12); }
   }
   // 스위치
   for (const color in level.switches) {

@@ -3,6 +3,9 @@
 const SPR = { tileTop: [], tileFill: [], plat: [], hero: {}, heroWhite: {}, enemy: {}, enemyWhite: {}, biome: [], misc: {}, loaded: 0, total: 0, ready: false };
 // 주인공 그림: 이름 → [파일, 머리 가운데 x(그림 안 px, 원본 크기 기준)]
 const HERO_FRAMES = { idle: 39.2, run: 44.3, slash: 44.3, jump: 45.3, gun: 36.3, gunrun: 49.9, gunjump: 40.3 };
+// 걷기: SpriteCook으로 만든 8프레임 걷기 (가로로 이어 붙인 그림). 총 들고 걷기는 총 자세 윗몸 + 같은 다리
+const HERO_STRIPS = { walk: { n: 8, w: 78, ax: 33 }, gunwalk: { n: 8, w: 85, ax: 36.3 } };
+for (const k in HERO_STRIPS) HERO_FRAMES[k] = HERO_STRIPS[k].ax;
 const HERO_SCALE = 0.46;   // 원본 80px 높이 그림 → 게임 안 약 36px
 
 function whiteCopy(img) {   // 맞았을 때 하얗게 번쩍이는 그림
@@ -27,8 +30,10 @@ for (let i = 1; i <= 30; i++) {
   SPR.enemy[k] = loadImg(`assets/enemies/${k}.png`, im => { SPR.enemyWhite[k] = whiteCopy(im); });
   const n = String(i).padStart(2, '0');
   SPR.biome.push(loadImg(`assets/biomes/b${n}.jpg`));
-  // FJ 바이옴 타일 시트(designs/tiles1~3.png): 윗면 타일·속 타일·떠 있는 발판 (15·16·21번은 발판 그림이 없어 타일로 그림)
+  // FJ 바이옴 타일 시트(designs/tiles1~3.png): 윗면 타일·속 타일·떠 있는 발판 (15·16·21번 발판은 시트를 참고해 SpriteCook으로 새로 만듦)
   SPR.tileTop.push(loadImg(`assets/tiles/t${n}_top.png`));
   SPR.tileFill.push(loadImg(`assets/tiles/t${n}_fill.png`));
-  SPR.plat.push([15, 16, 21].includes(i) ? null : loadImg(`assets/tiles/p${n}.png`));
+  SPR.plat.push(loadImg(`assets/tiles/p${n}.png`));
 }
+// 디자인 시트에 없던 칸(가시·부서지는 발판·깜빡이는 블록·잠긴 문·더블 점프 문·움직이는 발판): FJ 타일 시트를 참고해 SpriteCook으로 만듦
+for (const k of ['spike', 'crumble', 'lock', 'gate', 'blink', 'blink2', 'mplat']) SPR.misc[k] = loadImg(`assets/misc/${k}.png`);

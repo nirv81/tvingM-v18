@@ -3,6 +3,8 @@
 const AUDIO_KEY = 'switchMaze.audio';
 const audioSet = Object.assign({ music: true, sfx: true }, JSON.parse(localStorage.getItem(AUDIO_KEY) || '{}'));
 let actx = null, master, sfxBus, musicBus, noiseBuf, pulseWave;
+// 효과음이 배경음악(mp3)에 묻히지 않도록 효과음은 크게, 음악은 조금 작게
+const SFX_VOL = 2.4, MUSIC_VOL = 0.42, FILE_GAIN = 0.8;
 let curTrack = null, wantTrack = null, seq = null;
 
 function audioReady() {
@@ -13,8 +15,8 @@ function audioReady() {
   master = actx.createGain(); master.gain.value = 0.55;
   const comp = actx.createDynamicsCompressor(); comp.threshold.value = -14; comp.ratio.value = 4;
   master.connect(comp); comp.connect(actx.destination);
-  sfxBus = actx.createGain(); sfxBus.gain.value = audioSet.sfx ? 1 : 0; sfxBus.connect(master);
-  musicBus = actx.createGain(); musicBus.gain.value = audioSet.music ? 0.42 : 0; musicBus.connect(master);
+  sfxBus = actx.createGain(); sfxBus.gain.value = audioSet.sfx ? SFX_VOL : 0; sfxBus.connect(master);
+  musicBus = actx.createGain(); musicBus.gain.value = audioSet.music ? MUSIC_VOL : 0; musicBus.connect(master);
   noiseBuf = actx.createBuffer(1, actx.sampleRate, actx.sampleRate);
   const d = noiseBuf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
   // 25% 펄스파 (옛날 게임기 소리)
@@ -30,8 +32,8 @@ for (const ev of ['keydown', 'pointerdown', 'touchstart']) addEventListener(ev, 
 function saveAudio() {
   localStorage.setItem(AUDIO_KEY, JSON.stringify(audioSet));
   if (!actx) return;
-  sfxBus.gain.setTargetAtTime(audioSet.sfx ? 1 : 0, actx.currentTime, 0.02);
-  musicBus.gain.setTargetAtTime(audioSet.music ? 0.42 : 0, actx.currentTime, 0.05);
+  sfxBus.gain.setTargetAtTime(audioSet.sfx ? SFX_VOL : 0, actx.currentTime, 0.02);
+  musicBus.gain.setTargetAtTime(audioSet.music ? MUSIC_VOL : 0, actx.currentTime, 0.05);
 }
 function toggleSound() {
   const on = !(audioSet.music || audioSet.sfx);
@@ -74,7 +76,7 @@ const SFX = {
   shoot:   () => { tone('pulse', 1400, 380, 0.11, 0.12); noise(0.05, 0.12, 'highpass', 4000); },
   dash:    () => { noise(0.2, 0.3, 'bandpass', 900, 3500, 0, sfxBus, 1.5); tone('sine', 200, 500, 0.15, 0.08); },
   hurt:    () => { tone('square', 520, 120, 0.25, 0.2); noise(0.15, 0.25, 'lowpass', 2000, 300); },
-  land:    () => noise(0.05, 0.12, 'lowpass', 600, 200),
+  land:    () => { noise(0.07, 0.35, 'lowpass', 900, 200); tone('sine', 140, 60, 0.07, 0.12); },
   switch:  () => { tone('square', 200, 200, 0.05, 0.15); arp(['C5', 'E5', 'G5', 'C6'], 0.06, 0.12, 0.1); },
   door:    () => { noise(0.4, 0.3, 'lowpass', 300, 1200); tone('triangle', 110, 220, 0.35, 0.12); },
   item:    () => arp(['G4', 'C5', 'E5', 'G5', 'C6', 'E6'], 0.055, 0.14, 0.12),
@@ -100,6 +102,8 @@ const SFX = {
 function sfx(name) {
   if (!audioSet.sfx || !actx || actx.state !== 'running') return;
   try { SFX[name]?.(); } catch (e) { /* 소리 오류는 게임을 멈추지 않음 */ }
+  // 효과음이 날 때 배경음악을 아주 잠깐 줄여서 효과음이 또렷하게 들리게 함
+  if (audioSet.music && musicBus) { const t = actx.currentTime, gn = musicBus.gain; gn.cancelScheduledValues(t); gn.setTargetAtTime(MUSIC_VOL * 0.6, t, 0.01); gn.setTargetAtTime(MUSIC_VOL, t + 0.12, 0.12); }
 }
 
 // ---------- 배경음악 (단순한 음표 악보를 실시간으로 연주) ----------
@@ -178,8 +182,8 @@ function fileMusic(src) {
   if (!bgmEl) {
     bgmEl = new Audio(); bgmEl.loop = true; bgmEl.preload = 'auto';
     bgmEl.addEventListener('error', () => { bgmFailed = true; const t = curTrack; curTrack = null; music(t); });
-    try { const g = actx.createGain(); g.gain.value = 1.8; actx.createMediaElementSource(bgmEl).connect(g); g.connect(musicBus); }
-    catch (e) { bgmEl.volume = 0.6; }
+    try { const g = actx.createGain(); g.gain.value = FILE_GAIN; actx.createMediaElementSource(bgmEl).connect(g); g.connect(musicBus); }
+    catch (e) { bgmEl.volume = 0.35; }
   }
   if (!bgmEl.src.endsWith(src)) { bgmEl.src = src; bgmEl.currentTime = 0; }
   if (bgmEl.paused) bgmEl.play().catch(() => {});
