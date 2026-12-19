@@ -10,7 +10,7 @@
   <link rel="icon" href="assets/icons/icon-192.png">
   <link rel="apple-touch-icon" href="assets/icons/icon-192.png">
   <title>메카 래버린스</title>
-  <meta name="claude:search" content="Mecha Labyrinth: a side-view metroidvania-style maze game drawn on a canvas, with pixel-art sprites, 30 enemy robots, 30 room biomes, synthesized sound effects and chiptune music. Pick stage 1, 2 or 3, jump between randomly generated rooms, step on colored switches to open matching doors elsewhere, find a double-jump item, cross spike rooms and slash ten kinds of enemies with a sword as a small chibi robot. Scores from clear time and kills are saved per player in a ranking.">
+  <meta name="claude:search" content="Mecha Labyrinth: a side-view metroidvania-style maze game drawn on a canvas, with pixel-art sprites, 30 enemy robots, 30 room biomes, sound effects and music. Pick stage 1 to 4 (up to 100 rooms and 10 switches), rooms with biome effects like heat, ice, low gravity, wind, water and darkness, jump between randomly generated rooms, step on colored switches to open matching doors elsewhere, find a double-jump item, cross spike rooms and slash ten kinds of enemies with a sword as a small chibi robot. Scores from clear time and kills are saved per player in a ranking.">
   <link rel="artifact-thumbnail" href="screenshot.png">
   <style>
     body { margin: 0; min-height: 100vh; background: radial-gradient(ellipse at top, #1c2a55 0%, #0a0d1c 60%) fixed; color: #e6e8f0; font: 15px/1.4 "Malgun Gothic", "Apple SD Gothic Neo", "Noto Sans KR", sans-serif; display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 12px; box-sizing: border-box; }
@@ -30,6 +30,8 @@
     #ranking h2 { margin: 0 0 12px; font-size: 26px; color: #f7c95c; text-shadow: 0 2px 0 #3a2310; letter-spacing: 1px; }
     #tabs { display: flex; gap: 6px; margin-bottom: 10px; }
     #tabs button { background: #17203d; border-color: #4a6a9a; }
+    .vol { display: inline-flex; align-items: center; gap: 6px; color: #bff4ff; font-size: 14px; white-space: nowrap; }
+    #panel .vol input { width: 90px; min-height: 0; padding: 0; border: 0; background: none; accent-color: #7ce0f0; }
     #tabs button[aria-selected=true] { background: linear-gradient(#3f6fb0, #24467e); border-color: #bff4ff; }
     table { width: 100%; border-collapse: collapse; }
     th { color: #9fc3e8; font-size: 13px; }
@@ -82,6 +84,8 @@
     <button id="add-btn" type="button">추가</button>
     <button id="rank-btn" type="button">랭킹 보기</button>
     <button id="sound-btn" type="button" aria-pressed="true">소리 켜짐</button>
+    <label class="vol" title="배경음악 볼륨">🎵 음악 <input id="music-vol" type="range" min="0" max="100" step="10"></label>
+    <label class="vol" title="효과음 볼륨">🔔 효과음 <input id="sfx-vol" type="range" min="0" max="100" step="10"></label>
     <button id="install-btn" type="button" hidden>홈 화면에 설치</button>
   </div>
   <div id="msg"></div>
@@ -98,6 +102,7 @@
   <script src="audio.js"></script>
   <script src="sprites.js"></script>
   <script src="enemies.js"></script>
+  <script src="biomefx.js"></script>
   <script src="storage.js"></script>
   <script src="game.js"></script>
   <script src="ui.js"></script>

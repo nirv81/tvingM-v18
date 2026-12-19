@@ -65,7 +65,7 @@ function spawnEnemies(id) {
   (level.enemies[id] || []).forEach((info, i) => {
     if (info.dead) return;
     const T = ENEMY_TYPES[info.kind];
-    const e = { info, T, w: T.w, h: T.h, hp: T.hp, vx: 0, vy: 0, kbx: 0, dir: i % 2 ? 1 : -1,
+    const e = { info, T, w: T.w, h: T.h, hp: info.hp ?? T.hp, vx: 0, vy: 0, kbx: 0, dir: i % 2 ? 1 : -1,
                 t: Math.random() * 1.5, hurt: 0, flash: 0, state: 'idle', alpha: 1 };
     e.x = Math.max(TS, Math.min(W - TS - e.w, info.col * TS + (TS - e.w) / 2));
     if (T.ai === 'swoop') { e.y = TS + 2; e.state = 'sleep'; }
@@ -75,6 +75,39 @@ function spawnEnemies(id) {
     e.baseY = e.y;
     enemies.push(e);
   });
+}
+
+// 방에 들어온 직후 주인공 바로 옆에 적이 있으면 피할 수 없으니, 그런 적은 주인공에게서 멀리 옮겨 둠
+const SAFE_DIST = 200;
+function clearSpawnArea(px, ...ys) {   // ys: 주인공이 지나갈 높이들 (들어온 곳, 내려앉을 곳)
+  for (const e of enemies) {
+    const cx = e.x + e.w / 2, cy = e.y + e.h / 2;
+    if (Math.abs(cx - px) >= SAFE_DIST || ys.every(py => Math.abs(cy - py) >= SAFE_DIST * 1.2)) continue;
+    // 방 안에서 주인공과 가장 먼 쪽으로
+    const away = px < W / 2 ? 1 : -1;
+    let nx = px + away * (SAFE_DIST + 40 + Math.random() * 120) - e.w / 2;
+    nx = Math.max(TS, Math.min(W - TS - e.w, nx));
+    e.x = nx; e.dir = -away;
+  }
+}
+
+// 맞고 밀려나던 적이 열린 문으로 방 밖까지 나가면, 옆 방으로 옮겨 둠 (그 방에 가면 그 자리에 있음)
+function doorOpenAt(side, e) {
+  const d = level.doors[roomId]?.[side];
+  if (!d) return null;
+  const c = side === 'W' ? 0 : COLS - 1;
+  if (tiles[7][c] !== 0 || tiles[8][c] !== 0) return null;          // 잠긴 문
+  if (e.y < 7 * TS - 6 || e.y + e.h > 9 * TS + 2) return null;        // 문 높이에 맞지 않음
+  return d;
+}
+function pushEnemyToRoom(e, d, side) {
+  const list = level.enemies[roomId], i = list.indexOf(e.info);
+  if (i >= 0) list.splice(i, 1);
+  e.info.hp = e.hp;
+  e.info.col = side === 'W' ? COLS - 3 : 2;                            // 옆 방의 이쪽 문 근처
+  (level.enemies[d.to] = level.enemies[d.to] || []).push(e.info);
+  e.gone = true;
+  burst(side === 'W' ? 8 : W - 8, e.y + e.h / 2, '#fff3b0', 8, 160);
 }
 
 function moveBox(e, dx, dy) {
@@ -104,6 +137,7 @@ function walk(e, dt, speed) {
 function updateEnemies(dt) {
   const pcx = player.x + player.w / 2, pcy = player.y + player.h / 2;
   for (const e of enemies) {
+    if (e.exiting) { e.x += e.exiting * 380 * dt; continue; }   // 문 밖으로 날아가는 중
     e.t += dt;
     if (e.hurt > 0) e.hurt -= dt;
     if (e.flash > 0) e.flash -= dt;
@@ -124,6 +158,7 @@ function updateEnemies(dt) {
     switch (T.ai) {
       case 'crawl':
       case 'roll': {
+        if (!e.alerted && Math.hypot(dx, dy) < 220) { e.alerted = true; enemySfx(e, 'act'); }   // 주인공을 알아챔 (소리만)
         const r = walk(e, dt, e.kbx ? 0 : T.speed);
         if (r.hitX || (onFloor(e) && !groundAhead(e))) e.dir *= -1;
         e.spin = (e.spin || 0) + e.dir * T.speed * dt / 13;
@@ -131,7 +166,7 @@ function updateEnemies(dt) {
       }
       case 'swoop': {
         if (e.state === 'sleep') {
-          if (Math.hypot(dx, dy) < 190 || (Math.abs(dx) < 110 && dy > 0)) { e.state = 'wake'; e.t = 0; sfx('wake'); }
+          if (Math.hypot(dx, dy) < 190 || (Math.abs(dx) < 110 && dy > 0)) { e.state = 'wake'; e.t = 0; enemySfx(e, 'act', 'wake'); }
         } else if (e.state === 'wake') {
           if (e.t > 0.35) { e.state = 'fly'; e.t = 0; }
         } else {
@@ -152,7 +187,7 @@ function updateEnemies(dt) {
           if (e.state === 'idle' && e.t > 0.9) { e.state = 'crouch'; e.t = 0; e.dir = Math.sign(dx) || 1; }
           else if (e.state === 'crouch' && e.t > 0.3) {
             e.state = 'idle'; e.t = 0;
-            e.vy = -(420 + Math.random() * 180); e.vx = e.dir * T.speed;
+            e.vy = -(420 + Math.random() * 180); e.vx = e.dir * T.speed; enemySfx(e, 'act');
           }
         }
         const r = moveBox(e, e.vx * dt + e.kbx * dt, e.vy * dt);
@@ -168,7 +203,7 @@ function updateEnemies(dt) {
         if (e.state === 'idle' && e.t > 1.6) { e.state = 'aim'; e.t = 0; e.aim = { x: pcx, y: pcy }; }
         else if (e.state === 'aim') {
           e.aim.x += (pcx - e.aim.x) * Math.min(1, dt * 2); e.aim.y += (pcy - e.aim.y) * Math.min(1, dt * 2);
-          if (e.t > 0.7) { shoot(e, e.aim.x, e.aim.y, 300); e.state = 'idle'; e.t = 0; sfx('laser'); }
+          if (e.t > 0.7) { shoot(e, e.aim.x, e.aim.y, 300); e.state = 'idle'; e.t = 0; enemySfx(e, 'act', 'laser'); }
         }
         break;
       }
@@ -184,7 +219,7 @@ function updateEnemies(dt) {
             const ft = 0.9, sx = e.x + e.w / 2, sy = e.y + 4;
             bullets.push({ x: sx - 7, y: sy - 7, w: 14, h: 14, vx: (pcx - sx) / ft, vy: (pcy - sy) / ft - 0.5 * GRAVITY * 0.55 * ft,
                            grav: GRAVITY * 0.55, kind: 'bomb' });
-            sfx('throw');
+            enemySfx(e, 'act', 'throw');
             e.state = 'idle'; e.t = 0;
           }
         }
@@ -192,7 +227,7 @@ function updateEnemies(dt) {
       }
       case 'charge': {
         let sp = T.speed;
-        if (e.state === 'idle' && sameLevel && Math.sign(dx) === e.dir && Math.abs(dx) < 380 && e.t > 0.8) { e.state = 'windup'; e.t = 0; sfx('charge'); }
+        if (e.state === 'idle' && sameLevel && Math.sign(dx) === e.dir && Math.abs(dx) < 380 && e.t > 0.8) { e.state = 'windup'; e.t = 0; enemySfx(e, 'act', 'charge'); }
         if (e.state === 'windup') { sp = 0; if (e.t > 0.5) { e.state = 'charge'; e.t = 0; } }
         else if (e.state === 'charge') sp = 290;
         else if (e.state === 'stun') { sp = 0; if (e.t > 1.3) { e.state = 'idle'; e.t = 0; } }
@@ -207,6 +242,7 @@ function updateEnemies(dt) {
       case 'phase': {
         // 2.4초 보이고 1.4초 사라짐. 사라졌을 때는 더 빠르고, 맞지도 않고 때리지도 않음
         const cyc = e.t % 3.8;
+        if (e.ghost && cyc <= 2.4) enemySfx(e, 'act');   // 다시 나타날 때
         e.ghost = cyc > 2.4;
         e.alpha = e.ghost ? 0.15 : cyc < 0.3 ? cyc / 0.3 : 0.9;
         const sp = T.speed * (e.ghost ? 2 : 1), d = Math.hypot(dx, dy) || 1;
@@ -222,7 +258,7 @@ function updateEnemies(dt) {
         else if (e.state === 'warn' && e.t > 0.45) { e.state = 'fire'; e.t = 0; e.shots = 0; }
         else if (e.state === 'fire' && e.t > e.shots * 0.16) {
           const by = e.y + 14;
-          bullets.push({ x: e.dir > 0 ? e.x + e.w : e.x - 10, y: by, w: 10, h: 8, vx: e.dir * 260, vy: 0, kind: 'shot' }); sfx('eshot');
+          bullets.push({ x: e.dir > 0 ? e.x + e.w : e.x - 10, y: by, w: 10, h: 8, vx: e.dir * 260, vy: 0, kind: 'shot' }); enemySfx(e, 'act', 'eshot');
           if (++e.shots >= 3) { e.state = 'idle'; e.t = 0; }
         }
         break;
@@ -235,7 +271,7 @@ function updateEnemies(dt) {
         } else if (e.state === 'raise') {
           walk(e, dt, 0);
           if (e.t > 0.7) {
-            e.state = 'slam'; e.t = 0; addShake(9); sfx('slam');
+            e.state = 'slam'; e.t = 0; addShake(9); enemySfx(e, 'act', 'slam');
             const fy = e.y + e.h - 16;
             for (const s of [-1, 1]) bullets.push({ x: s > 0 ? e.x + e.w : e.x - 18, y: fy, w: 18, h: 16, vx: s * 230, vy: 0, kind: 'wave' });
             burst(e.x + e.w / 2, e.y + e.h, '#a8a29e', 14, 180);
@@ -246,13 +282,23 @@ function updateEnemies(dt) {
     }
   }
   // 적은 방 밖으로 나가지 않음: 문·천장 구멍·바닥 구멍 쪽으로 가도 방 안쪽 벽 안에 붙잡아 둠
+  // 단, 맞고 밀려나는 중(kbx)에 열린 문 쪽이면 문을 지나 옆 방으로 날아감
   for (const e of enemies) {
-    if (e.x < TS) { e.x = TS; if (e.dir < 0) e.dir = 1; e.kbx = 0; }
-    if (e.x > W - TS - e.w) { e.x = W - TS - e.w; if (e.dir > 0) e.dir = -1; e.kbx = 0; }
+    if (e.x < TS) {
+      const d = (e.kbx < 0 || e.exiting) && doorOpenAt('W', e);
+      if (d) { if (e.x < TS * 0.75) e.exiting = -1; if (e.x + e.w / 2 < 0) pushEnemyToRoom(e, d, 'W'); }
+      else { e.x = TS; if (e.dir < 0) e.dir = 1; e.kbx = 0; }
+    }
+    if (e.x > W - TS - e.w) {
+      const d = (e.kbx > 0 || e.exiting) && doorOpenAt('E', e);
+      if (d) { if (e.x > W - TS * 0.75 - e.w) e.exiting = 1; if (e.x + e.w / 2 > W) pushEnemyToRoom(e, d, 'E'); }
+      else { e.x = W - TS - e.w; if (e.dir > 0) e.dir = -1; e.kbx = 0; }
+    }
     if (e.y < TS) { e.y = TS; if (e.vy < 0) e.vy = 0; }
     const floorTop = (ROWS - 1) * TS;
     if (e.y + e.h > floorTop) { e.y = floorTop - e.h; if (e.vy > 0) e.vy = 0; }
   }
+  if (enemies.some(e => e.gone)) enemies = enemies.filter(e => !e.gone);
 
   for (const b of bullets) {
     if (b.grav) b.vy += b.grav * dt;
@@ -277,7 +323,7 @@ function swordHit(box, down) {
   let hit = 0, bounce = false, clank = false;
   for (const e of enemies) {
     if (e.hurt > 0 || !overlap(box, e)) continue;
-    if (e.ghost) continue;                                   // 사라진 망령봇은 안 맞음
+    if (e.ghost || e.exiting) continue;                      // 사라진 망령봇·문 밖으로 날아가는 적은 안 맞음
     if (down && e.T.spiky) { clank = true; sfx('clank'); e.hurt = 0.2; continue; } // 톱날 위는 포고 불가
     damageEnemy(e, player.facing, down ? 0 : 320);
     hit++;
@@ -293,7 +339,7 @@ function swordHit(box, down) {
 
 // 적에게 피해 1 + 경직 + 밀려남 (검·총 공통)
 function damageEnemy(e, dir, push) {
-  e.hp--; e.hurt = 0.28; e.flash = 0.12; sfx(e.hp <= 0 ? 'kill' : 'hit');
+  e.hp--; e.hurt = 0.28; e.flash = 0.12; enemySfx(e, e.hp <= 0 ? 'die' : 'hit', e.hp <= 0 ? 'kill' : 'hit');
   e.stun = e.T.heavy ? 0.18 : 0.4;                 // 경직: 거대골렘봇은 짧게
   e.kbx = e.T.heavy ? 0 : dir * push;
   if (e.state === 'charge' || e.state === 'windup') e.state = 'stun', e.t = 0;
@@ -303,8 +349,9 @@ function damageEnemy(e, dir, push) {
   burst(ex, ey, '#fff3b0', 10, 220);
   if (e.hp <= 0) {
     e.info.dead = true;                                    // 한 번 쓰러뜨린 적은 다시 나오지 않음
+    if (roomFx() === 'gold') e.info.gold = true;           // 황금 금고: 점수 2배
     burst(ex, ey, e.T.color, 22, 260); burst(ex, ey, '#ff4d4d', 8, 160);
-    floatText(ex, e.y - 6, '+100', '#f5d90a');
+    floatText(ex, e.y - 6, roomFx() === 'gold' ? '+200' : '+100', '#f5d90a');
     addShake(e.T.heavy ? 10 : 5);
     maybeDrop(ex, ey);
   }
@@ -313,7 +360,7 @@ function damageEnemy(e, dir, push) {
 // 주인공 총알이 적에 맞았는지. 맞으면 true
 function shotHit(s) {
   for (const e of enemies) {
-    if (e.ghost || !overlap(s, e)) continue;
+    if (e.ghost || e.exiting || !overlap(s, e)) continue;
     damageEnemy(e, Math.sign(s.vx), 200);
     enemies = enemies.filter(o => o.hp > 0);
     return true;
@@ -324,7 +371,7 @@ function shotHit(s) {
 // 주인공이 닿았는지 (적 몸 또는 탄). 닿은 쪽의 x 좌표를 돌려줌
 function touchingDanger() {
   for (const e of enemies) {
-    if (e.ghost || (e.T.ai === 'swoop' && e.state === 'sleep')) continue;
+    if (e.ghost || e.exiting || (e.T.ai === 'swoop' && e.state === 'sleep')) continue;
     if (overlap(player, shrink(e))) return e.x + e.w / 2;
   }
   const b = bullets.find(b => overlap(player, b));

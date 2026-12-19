@@ -1,10 +1,13 @@
-// 효과음: 브라우저(Web Audio)에서 직접 합성. 배경음악: FJ가 보내 준 파일(assets/music), 없으면 합성 칩튠.
+// 효과음: CellCog로 만든 소리 파일(assets/sfx, 적마다 다른 소리 assets/sfx/en). 파일을 못 불러오면 브라우저에서 직접 합성. 배경음악: FJ가 보내 준 파일(assets/music), 없으면 합성 칩튠.
 // sfx('jump') 처럼 부르고, music('stage') 로 배경음악을 바꿈. N 키 = 소리 켜기/끄기.
 const AUDIO_KEY = 'switchMaze.audio';
-const audioSet = Object.assign({ music: true, sfx: true }, JSON.parse(localStorage.getItem(AUDIO_KEY) || '{}'));
-let actx = null, master, sfxBus, musicBus, noiseBuf, pulseWave;
+// music/sfx: 켜짐·꺼짐, musicVol/sfxVol: 볼륨 0~1 (기본 0.7 = 맞춰 둔 균형, 1이면 그보다 약 3dB 크게)
+const audioSet = Object.assign({ music: true, sfx: true, musicVol: 0.7, sfxVol: 0.7 }, JSON.parse(localStorage.getItem(AUDIO_KEY) || '{}'));
+const volK = k => audioSet[k] ? audioSet[k + 'Vol'] / 0.7 : 0;   // 볼륨 배율
+let actx = null, master, sfxBus, sampBus, musicBus, noiseBuf, pulseWave;
 // 효과음이 배경음악(mp3)에 묻히지 않도록 효과음은 크게, 음악은 조금 작게
-const SFX_VOL = 2.4, MUSIC_VOL = 0.42, FILE_GAIN = 0.8;
+// 소리 파일은 모두 같은 크기(-17dB)로 맞춰 두었고, SAMPLE_VOL로 배경음악보다 약 8dB 크게 들리게 함
+const SFX_VOL = 2.4, SAMPLE_VOL = 1.6, MUSIC_VOL = 0.42, FILE_GAIN = 0.8;
 let curTrack = null, wantTrack = null, seq = null;
 
 function audioReady() {
@@ -15,8 +18,10 @@ function audioReady() {
   master = actx.createGain(); master.gain.value = 0.55;
   const comp = actx.createDynamicsCompressor(); comp.threshold.value = -14; comp.ratio.value = 4;
   master.connect(comp); comp.connect(actx.destination);
-  sfxBus = actx.createGain(); sfxBus.gain.value = audioSet.sfx ? SFX_VOL : 0; sfxBus.connect(master);
-  musicBus = actx.createGain(); musicBus.gain.value = audioSet.music ? MUSIC_VOL : 0; musicBus.connect(master);
+  sfxBus = actx.createGain(); sfxBus.gain.value = SFX_VOL * volK('sfx'); sfxBus.connect(master);
+  sampBus = actx.createGain(); sampBus.gain.value = SAMPLE_VOL * volK('sfx'); sampBus.connect(master);
+  loadSamples();
+  musicBus = actx.createGain(); musicBus.gain.value = MUSIC_VOL * volK('music'); musicBus.connect(master);
   noiseBuf = actx.createBuffer(1, actx.sampleRate, actx.sampleRate);
   const d = noiseBuf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
   // 25% 펄스파 (옛날 게임기 소리)
@@ -32,12 +37,15 @@ for (const ev of ['keydown', 'pointerdown', 'touchstart']) addEventListener(ev, 
 function saveAudio() {
   localStorage.setItem(AUDIO_KEY, JSON.stringify(audioSet));
   if (!actx) return;
-  sfxBus.gain.setTargetAtTime(audioSet.sfx ? SFX_VOL : 0, actx.currentTime, 0.02);
-  musicBus.gain.setTargetAtTime(audioSet.music ? MUSIC_VOL : 0, actx.currentTime, 0.05);
+  sfxBus.gain.setTargetAtTime(SFX_VOL * volK('sfx'), actx.currentTime, 0.02);
+  sampBus.gain.setTargetAtTime(SAMPLE_VOL * volK('sfx'), actx.currentTime, 0.02);
+  musicBus.gain.setTargetAtTime(MUSIC_VOL * volK('music'), actx.currentTime, 0.05);
 }
 function toggleSound() {
   const on = !(audioSet.music || audioSet.sfx);
-  audioSet.music = audioSet.sfx = on; saveAudio();
+  audioSet.music = audioSet.sfx = on;
+  if (on) for (const k of ['music', 'sfx']) if (!audioSet[k + 'Vol']) audioSet[k + 'Vol'] = 0.7;
+  saveAudio();
   return on;
 }
 
@@ -99,11 +107,53 @@ const SFX = {
   die:     () => { noise(0.9, 0.5, 'lowpass', 3000, 80); arp(['E4', 'C4', 'A3', 'F3'], 0.13, 0.22, 0.13, 'square'); },
   clear:   () => arp(['C5', 'E5', 'G5', 'C6', 'G5', 'C6', 'E6'], 0.09, 0.22, 0.12),
 };
+// ---------- 소리 파일 (CellCog) ----------
+// 이름 → 크기 조절(1 = 그대로). 자주 나는 작은 소리는 줄이고, 중요한 소리는 조금 키움
+const SAMPLE_GAIN = { move: 0.45, room: 0.4, land: 0.45, jump: 0.7, djump: 0.75, slash: 0.75, select: 0.9, pause: 0.6,
+  crumble: 0.7, eshot: 0.6, laser: 0.65, throw: 0.6, charge: 0.7, wake: 0.6, clear: 0.9, item: 1.1, die: 1.1 };
+const SAMPLE_NAMES = Object.keys(SFX);
+const ENEMY_SFX = [];   // e01_act, e01_hit, e01_die ... (적 30종 × 행동·맞음·파괴)
+for (let i = 1; i <= 30; i++) for (const k of ['act', 'hit', 'die']) ENEMY_SFX.push(`e${String(i).padStart(2, '0')}_${k}`);
+const ENEMY_GAIN = { act: 0.6, hit: 0.7, die: 1 };
+const samples = {}, sampleData = {}, lastPlay = {};
+// 파일은 페이지를 열 때 미리 받아 두고(소리 켜기 전에도), 소리를 켜면 해독함
+function fetchSample(name, src) {
+  sampleData[name] = fetch(src).then(r => r.ok ? r.arrayBuffer() : null).catch(() => null);
+}
+for (const n of SAMPLE_NAMES) fetchSample(n, `assets/sfx/${n}.mp3`);
+for (const n of ENEMY_SFX) fetchSample(n, `assets/sfx/en/${n}.mp3`);
+function loadSamples() {
+  for (const n in sampleData) sampleData[n].then(buf => {
+    if (!buf) return;
+    // Safari 옛 버전은 콜백 방식만 지원
+    actx.decodeAudioData(buf.slice(0), b => { samples[n] = b; }, () => {});
+  });
+}
+function playSample(name, gain = 1) {
+  const b = samples[name]; if (!b) return false;
+  const t = actx.currentTime;
+  if (lastPlay[name] && t - lastPlay[name] < 0.045) return true;   // 같은 소리가 한꺼번에 겹치면 하나만
+  lastPlay[name] = t;
+  const s = actx.createBufferSource(), g = actx.createGain();
+  s.buffer = b; g.gain.value = gain; s.connect(g); g.connect(sampBus); s.start(t);
+  return true;
+}
+function duckMusic() {
+  if (audioSet.music && musicBus) { const t = actx.currentTime, gn = musicBus.gain; gn.cancelScheduledValues(t); const mv = MUSIC_VOL * volK('music'); gn.setTargetAtTime(mv * 0.6, t, 0.01); gn.setTargetAtTime(mv, t + 0.12, 0.12); }
+}
+// 적마다 다른 소리: enemySfx(e, 'act' | 'hit' | 'die', 파일이 없을 때 쓸 공용 소리)
+function enemySfx(e, kind, fallback) {
+  if (!audioSet.sfx || !actx || actx.state !== 'running') return;
+  const key = `${e.info?.kind}_${kind}`;
+  if (samples[key]) { playSample(key, ENEMY_GAIN[kind]); if (kind !== 'act') duckMusic(); }
+  else if (fallback) sfx(fallback);
+}
+
 function sfx(name) {
   if (!audioSet.sfx || !actx || actx.state !== 'running') return;
-  try { SFX[name]?.(); } catch (e) { /* 소리 오류는 게임을 멈추지 않음 */ }
+  try { if (!playSample(name, SAMPLE_GAIN[name] ?? 1)) SFX[name]?.(); } catch (e) { /* 소리 오류는 게임을 멈추지 않음 */ }
   // 효과음이 날 때 배경음악을 아주 잠깐 줄여서 효과음이 또렷하게 들리게 함
-  if (audioSet.music && musicBus) { const t = actx.currentTime, gn = musicBus.gain; gn.cancelScheduledValues(t); gn.setTargetAtTime(MUSIC_VOL * 0.6, t, 0.01); gn.setTargetAtTime(MUSIC_VOL, t + 0.12, 0.12); }
+  if (audioSet.music && musicBus) { const t = actx.currentTime, gn = musicBus.gain; gn.cancelScheduledValues(t); const mv = MUSIC_VOL * volK('music'); gn.setTargetAtTime(mv * 0.6, t, 0.01); gn.setTargetAtTime(mv, t + 0.12, 0.12); }
 }
 
 // ---------- 배경음악 (단순한 음표 악보를 실시간으로 연주) ----------
