@@ -1,6 +1,6 @@
 // 메카 래버린스 (옛 이름: 스위치 미로) – HTML canvas, 외부 라이브러리 없음
 // 옆에서 보는 화면(횡스크롤)에서 점프로 방과 방 사이를 오가요.
-const VERSION = '1.3.0';   // 업데이트할 때마다 올림 (CHANGELOG.md)
+const VERSION = '1.3.1';   // 업데이트할 때마다 올림 (CHANGELOG.md)
 const TS = 40;              // 타일 크기(px)
 const COLS = 16, ROWS = 10; // 방 하나의 타일 수
 const HUD = 48;             // 위쪽 정보 표시줄 높이
