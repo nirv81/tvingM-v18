@@ -1,10 +1,11 @@
 // 메카 래버린스 (옛 이름: 스위치 미로) – HTML canvas, 외부 라이브러리 없음
 // 옆에서 보는 화면(횡스크롤)에서 점프로 방과 방 사이를 오가요.
-const VERSION = '1.1.0';   // 업데이트할 때마다 올림 (CHANGELOG.md)
+const VERSION = '1.2.0';   // 업데이트할 때마다 올림 (CHANGELOG.md)
 const TS = 40;              // 타일 크기(px)
 const COLS = 16, ROWS = 10; // 방 하나의 타일 수
 const HUD = 48;             // 위쪽 정보 표시줄 높이
 const W = COLS * TS, RH = ROWS * TS, H = RH + HUD;
+const FT = 20, FC = COLS * 2, FR = ROWS * 2; // v1.2.0: 떠 있는 발판은 작은 타일(20px) 단위로 배치 (roomgen.js)
 
 // 물리 값: 점프 한 번 ≈ 150px(3.7칸), 더블 점프 ≈ 300px (levels.js의 지도 검사가 이 값을 기준으로 함)
 const GRAVITY = 1800, JUMP_V = 735, SPEED = 200, MAX_FALL = 900;
@@ -81,7 +82,7 @@ const PAUSE_ITEMS = ['계속하기', '음악 볼륨', '효과음 볼륨', '새 �
 const VOL_ROWS = { 1: 'music', 2: 'sfx' };   // 일시정지 메뉴의 볼륨 줄: ←→로 조절, Enter로 켜기/끄기
 let menuSel = 0;     // 단계 선택 화면에서 고른 단계 (키보드 ←→·조이패드)
 let result = null;   // 클리어 결과
-let level, roomId, tiles, player, switchesOn, hasDoubleJump, visited, message, msgTimer;
+let level, roomId, tiles, ftiles, player, switchesOn, hasDoubleJump, visited, message, msgTimer;
 let inventory, hasDash, hasGun, pshots, gunCd, parts, texts, shake, freeze, fade, roomT, plats, crumbles, hinted, dyingT, bgCache, ambient;
 const keys = {};
 let jumpPressed = false, jumpReleased = false, attackPressed = false, shootPressed = false, dashPressed = false;
@@ -147,12 +148,12 @@ function buildTiles(id) {
       } else if (wallOnLeft) {
         for (let c = 12; c <= 14; c++) t[6][c] = 1;
         for (let c = 8; c <= 10; c++) t[3][c] = 1;
-      } else {
+      } else if (hard) {
         // 가시 방에서는 아래에서 뚫고 올라갈 수 있는 발판(7)으로: 가시 위 발판에서 점프할 때 머리가 부딪히지 않게
-        const v = hard ? 7 : 1;
-        for (let c = 1; c <= 3; c++) t[6][c] = v;
-        for (let c = 5; c <= 7; c++) t[3][c] = v;
+        for (let c = 1; c <= 3; c++) t[6][c] = 7;
+        for (let c = 5; c <= 7; c++) t[3][c] = 7;
       }
+      // 보통 방은 천장까지 가는 계단을 방마다 새로 만듦 (roomLayout)
     }
   }
   // 가시덤불 바이옴: 옆문 바로 안쪽을 덤불(8)이 막음. 검으로 베면 사라짐 (한 번 베면 그 판 동안 그대로)
@@ -168,12 +169,36 @@ function buildTiles(id) {
     if (type === 'stones') { t[7][4] = 1; t[6][7] = 1; t[7][10] = 1; }
     if (type === 'crumble') { t[7][4] = t[7][5] = 4; t[7][7] = t[7][8] = 4; t[7][10] = t[7][11] = 4; }   // 두 칸짜리 3개
     if (type === 'blink') { t[7][4] = t[7][5] = 5; t[7][7] = t[7][8] = 6; t[7][10] = t[7][11] = 5; }
-  } else if (!doors.N && !Object.values(doors).some(d => d.wall)) {
-    // 보통 방: 공중 발판으로 지형에 변화를 줌
-    const layouts = [[], [[4, 6]], [[9, 11]], [[4, 5], [10, 11]], [[6, 9]]];
-    for (const [a, b] of layouts[level.deco[id]]) for (let c = a; c <= b; c++) t[6][c] = 1;
   }
   return t;
+}
+
+// ---------- 방마다 새로 만드는 떠 있는 발판 (v1.2.0) ----------
+// 보통 방(가시 방·더블 점프 벽 방 제외)은 처음 들어갈 때 roomgen.js로 20px 단위 발판을 만들고, 그 판 동안 그대로 씀.
+// 발판은 모두 아래에서 뚫고 올라가는 발판(7)이라 바닥으로 걷는 길을 막지 않고, 천장 구멍이 있으면 거기까지 갈 수 있는지 직접 뛰어 보며 확인.
+const genRoom = id => !isHard(id) && !Object.values(level.doors[id]).some(d => d.wall);
+function roomLayout(id) {
+  const L = (level.layout ||= {});
+  if (L[id]) return L[id];
+  if (!genRoom(id)) return (L[id] = []);
+  const t = buildTiles(id), g = [];
+  for (let r = 0; r < FR; r++) { g.push([]); for (let c = 0; c < FC; c++) { const v = t[r >> 1][c >> 1]; g[r].push(v === 0 || typeof v === 'string' ? 0 : v === 7 ? 7 : 1); } }   // 잠긴 문은 열린 것으로 (스위치를 켜면 열림)
+  const N = !!level.doors[id].N;
+  const goals = N ? { starts: [{ x: 2 * TS, y: (ROWS - 1) * TS - 30, vx: 0, vy: 0 }], targets: [{ name: 'N', test: s => s.y + 15 < -6 }] } : null;
+  const made = rgMakeLayout(g, { N }, Math.random, goals);
+  // 계속 실패하면(거의 없음) 예전 고정 계단
+  return (L[id] = made ? made.plats : N ? [{ r: 12, c0: 2, c1: 7 }, { r: 6, c0: 10, c1: 15 }] : []);
+}
+function fineTiles(id) {
+  const f = [];
+  for (let r = 0; r < FR; r++) f.push(new Array(FC).fill(0));
+  for (const pl of roomLayout(id)) for (let c = pl.c0; c <= pl.c1; c++) f[pl.r][c] = 7;
+  return f;
+}
+// 작은 타일 발판: 위에서 내려올 때만 밟힘
+function fineOneWay(px, py) {
+  const c = Math.floor(px / FT), r = Math.floor(py / FT);
+  return r >= 0 && r < FR && c >= 0 && c < FC && ftiles[r]?.[c] === 7;
 }
 
 function enterRoom(id, exitDir) {
@@ -181,6 +206,7 @@ function enterRoom(id, exitDir) {
   roomId = id;
   visited.add(id);
   tiles = buildTiles(id);
+  ftiles = fineTiles(id);
   roomT = 0; crumbles = {}; hinted = new Set(); fade = 0.18;
   plats = isHard(id) && level.hardType[id] === 'moving'
     ? [{ x0: 3 * TS, x1: 6 * TS, y: 7 * TS, w: 2 * TS, x: 3 * TS, dx: 0 }, { x0: 7 * TS, x1: 10 * TS, y: 7 * TS, w: 2 * TS, x: 7 * TS, dx: 0 }]
@@ -206,6 +232,9 @@ function enterRoom(id, exitDir) {
   if (exitDir) { message = fxMsg || BIOMES[level.biome[id]].name + (isHard(id) ? ' · 가시 방' : ''); msgTimer = fxMsg ? 3 : 1.4; sfx('room'); }
   else if (fxMsg) { message = fxMsg; msgTimer = 3; }
   roomBanner = 1.6;
+  // 옆 방 발판을 미리 만들어 둠 (들어갈 때 멈칫하지 않게, 조금씩 나눠서)
+  const lv = level, next = Object.values(level.doors[id]).map(d => d.to).filter(n => !level.layout?.[n]);
+  next.forEach((n, i) => setTimeout(() => { if (level === lv) roomLayout(n); }, 300 + i * 120));
 }
 
 // ---------- 충돌 ----------
@@ -238,6 +267,8 @@ function landOneWay(prevBottom) {
       }
     }
   }
+  const fr = Math.floor(bottom / FT), ftop = fr * FT;   // 작은 타일 발판
+  if (ftop >= prevBottom - 0.5 && ftop <= bottom && [p.x + 2, p.x + p.w - 3].some(px => fineOneWay(px, ftop + 1))) { p.y = ftop - p.h; return true; }
   for (const pl of plats) {
     if (pl.y >= prevBottom - 0.5 && pl.y <= bottom && p.x + p.w > pl.x + 2 && p.x < pl.x + pl.w - 2) {
       p.y = pl.y - p.h; p.plat = pl; return true;
@@ -516,8 +547,9 @@ function updateItems(dt) {
   if (pot && !pot.taken && touching(potionSpot(roomId))) pickPotion(pot);
   for (const d of level.drops[roomId] || []) {
     if (d.taken) continue;
-    if (!solidAt(d.x, d.y + 10) && !oneWayAt(Math.floor((d.y + 10) / TS), Math.floor(d.x / TS))) { d.vy = Math.min(d.vy + GRAVITY * dt, MAX_FALL); d.y += d.vy * dt; }
-    else { d.vy = 0; d.y = Math.floor((d.y + 10) / TS) * TS - 10; }
+    const fine = fineOneWay(d.x, d.y + 10) && d.vy >= 0;
+    if (!solidAt(d.x, d.y + 10) && !oneWayAt(Math.floor((d.y + 10) / TS), Math.floor(d.x / TS)) && !fine) { d.vy = Math.min(d.vy + GRAVITY * dt, MAX_FALL); d.y += d.vy * dt; }
+    else { d.vy = 0; d.y = Math.floor((d.y + 10) / (fine ? FT : TS)) * (fine ? FT : TS) - 10; }
     if (d.y > RH) d.taken = true;
     else if (touching(d)) pickPotion(d);
   }
@@ -690,15 +722,23 @@ function buildBackground() {
     drawPlatform(g, bi, r, c, e, R);
   }
   for (let r = 0; r < ROWS; r++) for (let col = 0; col < COLS; col++) if (tiles[r][col] === 1 && !floating.has(r * COLS + col)) drawWallTile(g, B, bi, r, col, R);
+  for (const pl of roomLayout(roomId)) drawPlatformPx(g, bi, pl.c0 * FT, pl.r * FT, (pl.c1 - pl.c0 + 1) * FT, FT, R);   // 작은 타일 발판
   return c;
 }
 const isWall = (r, c) => r < 0 || c < 0 || r >= ROWS || c >= COLS || tiles[r][c] === 1;
 function drawPlatform(g, bi, r, c0, c1, R) {
-  const img = SPR.plat[bi], x = c0 * TS, w = (c1 - c0 + 1) * TS, y = r * TS;
+  const img = SPR.plat[bi];
   if (!img?.width) { for (let c = c0; c <= c1; c++) drawWallTile(g, BIOMES[bi], bi, r, c, R); return; }
-  const dw = w + 12, dh = Math.min(TS * 1.6, dw * img.height / img.width);
+  drawPlatformPx(g, bi, c0 * TS, r * TS, (c1 - c0 + 1) * TS, TS, R);
+}
+function drawPlatformPx(g, bi, x, y, w, th, R) {
+  const img = SPR.plat[bi], B = BIOMES[bi];
   g.save(); g.shadowColor = 'rgba(0,0,0,.5)'; g.shadowBlur = 8; g.shadowOffsetY = 4;
-  g.drawImage(img, x - 6, y - 4, dw, dh); g.restore();
+  if (img?.width) {
+    const s = th / TS, dw = w + 12 * s, dh = Math.min(th * 1.6, dw * img.height / img.width);
+    g.drawImage(img, x - 6 * s, y - 4 * s, dw, dh);
+  } else { g.fillStyle = B.wall; g.fillRect(x, y, w, th * 0.7); g.fillStyle = B.edge; g.fillRect(x, y, w, 2); }
+  g.restore();
 }
 function drawWallTile(g, B, bi, r, c, R) {
   const x = c * TS, y = r * TS;

@@ -72,8 +72,8 @@ const magnetPhase = () => { const t = roomT % 6; return t >= 4 ? 'on' : t >= 3.3
 function cameraAngle() { return Math.PI / 2 + Math.sin(roomT * 0.9) * 0.95; }
 // 바닥(또는 발판) 높이: x 위치에서 아래로 처음 밟히는 곳
 function groundBelow(x, y0 = TS) {
-  for (let r = Math.max(1, Math.floor(y0 / TS)); r < ROWS; r++) {
-    if (solidAt(x, r * TS + 1) || oneWayAt(r, Math.floor(x / TS))) return r * TS;
+  for (let r = Math.max(2, Math.floor(y0 / FT)); r < FR; r++) {   // 작은 타일(20px) 단위로 내려가며
+    if (solidAt(x, r * FT + 1) || (r % 2 === 0 && oneWayAt(r / 2, Math.floor(x / TS))) || fineOneWay(x, r * FT + 1)) return r * FT;
   }
   return RH + 40;
 }
@@ -112,6 +112,7 @@ const fxEnemyTime = () => roomFx() === 'slowmo' ? 0.7 : 1;
 function inShade() {
   const p = player, c1 = Math.floor((p.x + 2) / TS), c2 = Math.floor((p.x + p.w - 3) / TS), r0 = Math.floor(p.y / TS);
   for (let r = r0 - 1; r >= Math.max(1, r0 - 3); r--) for (const c of [c1, c2]) if (tiles[r]?.[c] === 1) return true;
+  for (let y = p.y - FT; y >= Math.max(TS, p.y - 3 * TS); y -= FT) for (const x of [p.x + 2, p.x + p.w - 3]) if (fineOneWay(x, y)) return true;   // 작은 발판 그늘
   return false;
 }
 function onLava() {
@@ -170,8 +171,8 @@ function fxDash(dir) {
 // 진흙 늪: 떠 있는 발판(버섯)에 내려앉으면 높이 튀어 오름
 function fxLanded() {
   if (roomFx() !== 'swamp') return;
-  const p = player, r = Math.floor((p.y + p.h + 1) / TS), cx = p.x + p.w / 2;
-  if (fxState.mush.some(m => m.r === r && cx >= m.c0 * TS && cx <= (m.c1 + 1) * TS)) {
+  const p = player, feet = p.y + p.h, cx = p.x + p.w / 2;
+  if (fxState.mush.some(m => Math.abs(m.y - feet) < 2 && cx >= m.x0 && cx <= m.x1)) {
     p.vy = -JUMP_V * 1.3; p.onGround = false; sfx('jump'); burst(cx, p.y + p.h, '#b98fd0', 12, 180);
   }
 }
@@ -190,11 +191,12 @@ function floatingRuns() {
     while (c < COLS - 1) {
       if (tiles[r][c] === 1 && !isWall(r - 1, c) && !isWall(r + 1, c)) {
         let e = c; while (e + 1 < COLS - 1 && tiles[r][e + 1] === 1 && !isWall(r - 1, e + 1) && !isWall(r + 1, e + 1)) e++;
-        if (tiles[r][c - 1] !== 1 && tiles[r][e + 1] !== 1) runs.push({ r, c0: c, c1: e });
+        if (tiles[r][c - 1] !== 1 && tiles[r][e + 1] !== 1) runs.push({ y: r * TS, x0: c * TS, x1: (e + 1) * TS });
         c = e + 1;
       } else c++;
     }
   }
+  for (const pl of roomLayout(roomId)) runs.push({ y: pl.r * FT, x0: pl.c0 * FT, x1: (pl.c1 + 1) * FT });   // 작은 타일 발판
   return runs;
 }
 
@@ -215,7 +217,7 @@ function fxDrawBack() {
   }
   if (fx === 'swamp') {
     for (const m of fxState.mush) {
-      const x = (m.c0 + m.c1 + 1) * TS / 2, y = m.r * TS;
+      const x = (m.x0 + m.x1) / 2, y = m.y;
       ctx.fillStyle = '#7d4fa0'; ctx.beginPath(); ctx.ellipse(x, y - 2, 16, 9 + Math.sin(t * 4) * 1.5, 0, Math.PI, 0); ctx.fill();
       ctx.fillStyle = '#f3d7ff'; for (const dx of [-8, 0, 7]) ctx.fillRect(x + dx - 1, y - 8 + (dx === 0 ? -2 : 0), 3, 3);
     }
