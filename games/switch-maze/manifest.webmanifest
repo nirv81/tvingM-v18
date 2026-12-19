@@ -1,0 +1,16 @@
+{
+  "name": "메카 래버린스",
+  "short_name": "메카 래버린스",
+  "description": "스위치를 켜서 길을 여는 로봇 메트로배니아 미로 게임",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "background_color": "#0a0d1c",
+  "theme_color": "#0a0d1c",
+  "lang": "ko",
+  "icons": [
+    { "src": "assets/icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable" },
+    { "src": "assets/icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ]
+}

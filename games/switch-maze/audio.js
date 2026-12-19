@@ -1,4 +1,4 @@
-// 효과음 + 배경음악: 모두 브라우저(Web Audio)에서 직접 합성해서 따로 받을 파일이 없음.
+// 효과음: 브라우저(Web Audio)에서 직접 합성. 배경음악: FJ가 보내 준 파일(assets/music), 없으면 합성 칩튠.
 // sfx('jump') 처럼 부르고, music('stage') 로 배경음악을 바꿈. N 키 = 소리 켜기/끄기.
 const AUDIO_KEY = 'switchMaze.audio';
 const audioSet = Object.assign({ music: true, sfx: true }, JSON.parse(localStorage.getItem(AUDIO_KEY) || '{}'));
@@ -171,10 +171,27 @@ function tick() {
 }
 setInterval(tick, 25);
 
+// FJ가 보내 준 배경음악 파일. 파일이 있는 곡은 파일로, 못 불러오면 위의 합성 칩튠으로 대신 연주
+const MUSIC_FILES = { title: 'assets/music/bgm.mp3', stage: 'assets/music/bgm.mp3', deep: 'assets/music/bgm.mp3' };
+let bgmEl = null, bgmFailed = false;
+function fileMusic(src) {
+  if (!bgmEl) {
+    bgmEl = new Audio(); bgmEl.loop = true; bgmEl.preload = 'auto';
+    bgmEl.addEventListener('error', () => { bgmFailed = true; const t = curTrack; curTrack = null; music(t); });
+    try { const g = actx.createGain(); g.gain.value = 1.8; actx.createMediaElementSource(bgmEl).connect(g); g.connect(musicBus); }
+    catch (e) { bgmEl.volume = 0.6; }
+  }
+  if (!bgmEl.src.endsWith(src)) { bgmEl.src = src; bgmEl.currentTime = 0; }
+  if (bgmEl.paused) bgmEl.play().catch(() => {});
+}
+
 // 배경음악 바꾸기: music('title' | 'stage' | 'deep' | null)
 function music(name) {
-  if (curTrack === name && (seq || !name)) return;
-  if (!actx || actx.state !== 'running') { wantTrack = name; curTrack = null; if (actx) actx.resume().then(() => { if (wantTrack) { const t = wantTrack; wantTrack = null; music(t); } }); return; }
+  if (curTrack === name && (seq || bgmEl && !bgmEl.paused || !name)) return;
+  if (!actx || actx.state !== 'running') { wantTrack = name; curTrack = null; if (actx && !music.resuming) { music.resuming = true; actx.resume().then(() => { music.resuming = false; if (wantTrack) { const t = wantTrack; wantTrack = null; music(t); } }); } return; }
   curTrack = name;
+  const file = name && !bgmFailed ? MUSIC_FILES[name] : null;
+  if (file) { seq = null; fileMusic(file); return; }
+  if (bgmEl && !bgmEl.paused) bgmEl.pause();
   seq = name ? { name, i: 0, next: actx.currentTime + 0.1 } : null;
 }
