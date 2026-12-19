@@ -46,7 +46,16 @@
     #touch[hidden] { display: none; }
     #touch button { min-height: 0; padding: 0; border-radius: 50%; font-size: 20px; line-height: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; background: rgba(40,64,110,.75); border: 2px solid #7cc7ee; color: #fff; touch-action: none; -webkit-tap-highlight-color: transparent; }
     #touch button small { font-size: 10px; font-weight: normal; color: #bff4ff; margin-top: 2px; }
-    #touch button.on { background: #7ce0f0; color: #0a0d1c; transform: scale(.94); }
+    #touch button.on { background: #7ce0f0; color: #0a0d1c; transform: scale(.94); opacity: 1 !important; }
+    #touch .mid > div { display: flex; gap: 6px; }
+    #t-edit { display: none !important; }
+    #touch-edit { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 20; background: rgba(14,20,48,.94); border: 2px solid #7ce0f0; border-radius: 12px; padding: 10px 14px; display: flex; flex-direction: column; gap: 8px; align-items: center; color: #e6e8f0; font-size: 14px; }
+    #touch-edit[hidden] { display: none; }
+    #touch-edit .row { display: flex; gap: 8px; align-items: center; }
+    #touch-edit .row span { width: 52px; color: #bff4ff; }
+    #touch-edit output { width: 44px; text-align: center; }
+    #touch-edit button { min-height: 36px; padding: 4px 12px; }
+    body.touch-editing #touch .grp { outline: 2px dashed #f7c95c; outline-offset: 4px; border-radius: 14px; background: rgba(247,201,92,.12); cursor: move; }
     #touch .dpad { display: grid; grid-template-columns: repeat(3, 58px); grid-template-rows: 58px 58px; gap: 4px; }
     #touch .dpad button { border-radius: 12px; }
     #t-left { grid-area: 1 / 1 / 3 / 2; } #t-right { grid-area: 1 / 3 / 3 / 4; } #t-down { grid-area: 2 / 2; }
@@ -58,13 +67,24 @@
     #t-sword { grid-area: 2 / 1; background: rgba(62,142,247,.8); }
     #t-gun { grid-area: 1 / 2; background: rgba(229,72,77,.75); border-color: #ffb4b4; }
     #t-dash { grid-area: 1 / 1; background: rgba(120,90,200,.75); border-color: #d6c8ff; }
+    /* 세로 화면 폰: 버튼 세 묶음이 화면 폭 안에 들어가게 조금 작게 */
+    @media (max-width: 480px) {
+      #touch .dpad { grid-template-columns: repeat(3, 48px); grid-template-rows: 54px 54px; }
+      #touch .acts { grid-template-columns: repeat(2, 56px); grid-template-rows: repeat(2, 56px); gap: 6px; }
+      #touch .mid button { width: 42px; }
+    }
     /* 가로 화면 폰: 게임 화면을 크게, 버튼은 양옆에 겹쳐서 */
     @media (orientation: landscape) and (max-height: 560px) {
-      body.touch { padding: 0; gap: 0; justify-content: center; min-height: 100vh; overflow: hidden; }
-      body.touch canvas { width: auto; height: 100vh; max-width: 100vw; border-radius: 0; border: 0; box-shadow: none; }
-      body.touch #touch { position: fixed; inset: auto 0 8px 0; width: auto; padding: 0 10px; pointer-events: none; }
-      body.touch #touch button { pointer-events: auto; opacity: .8; }
-      body.touch #touch .mid { position: fixed; top: 6px; right: 8px; flex-direction: column; }
+      /* --app-h = 지금 실제로 보이는 높이 (touch.js가 주소창을 뺀 높이로 계속 맞춤). 100vh는 주소창 뒤까지 쳐서 아래가 잘림 */
+      body.touch { padding: 0; gap: 0; justify-content: center; height: var(--app-h, 100dvh); min-height: 0; overflow: hidden; touch-action: none; overscroll-behavior: none; }
+      body.touch canvas { width: min(100vw, calc(var(--app-h, 100dvh) * 640 / 448)); height: auto; max-width: none; border-radius: 0; border: 0; box-shadow: none; }
+      /* 버튼 묶음 4개(방향·행동·회복·메뉴)를 화면 네 귀퉁이에 따로 띄움. 위치·크기·진하기는 ✥ 버튼으로 바꿀 수 있음 (touch.js가 저장) */
+      body.touch #touch { position: fixed; inset: 0; width: auto; display: block; pointer-events: none; z-index: 5; }
+      body.touch #touch .mid { display: contents; }
+      body.touch #touch .grp { position: fixed; pointer-events: auto; transform: translate(-50%, -50%) scale(var(--s, 1)); }
+      body.touch #touch button { opacity: var(--a, .45); }
+      body.touch #touch .heal, body.touch #touch .sys { flex-direction: row; }
+      body.touch #t-edit { display: flex !important; }
       body.touch #panel, body.touch #msg { display: none; }
     }
   </style>
@@ -72,9 +92,15 @@
 <body>
   <canvas id="game"></canvas>
   <div id="touch" hidden aria-label="터치 버튼">
-    <div class="dpad"><button id="t-left" type="button"></button><button id="t-down" type="button"></button><button id="t-right" type="button"></button></div>
-    <div class="mid"><button id="t-half" type="button"></button><button id="t-full" type="button"></button><button id="t-map" type="button"></button><button id="t-menu" type="button"></button></div>
-    <div class="acts"><button id="t-dash" type="button"></button><button id="t-gun" type="button"></button><button id="t-sword" type="button"></button><button id="t-jump" type="button"></button></div>
+    <div class="dpad grp" data-g="dpad"><button id="t-left" type="button"></button><button id="t-down" type="button"></button><button id="t-right" type="button"></button></div>
+    <div class="mid"><div class="heal grp" data-g="heal"><button id="t-half" type="button"></button><button id="t-full" type="button"></button></div><div class="sys grp" data-g="sys"><button id="t-map" type="button"></button><button id="t-menu" type="button"></button><button id="t-edit" type="button" title="버튼 위치·크기 바꾸기">✥</button></div></div>
+    <div class="acts grp" data-g="acts"><button id="t-dash" type="button"></button><button id="t-gun" type="button"></button><button id="t-sword" type="button"></button><button id="t-jump" type="button"></button></div>
+  </div>
+  <div id="touch-edit" hidden role="dialog" aria-label="버튼 위치 바꾸기">
+    <b>버튼 묶음을 손가락으로 끌어서 옮기세요</b>
+    <div class="row"><span>크기</span><button type="button" data-k="size" data-d="-1">−</button><output id="te-size"></output><button type="button" data-k="size" data-d="1">+</button></div>
+    <div class="row"><span>진하기</span><button type="button" data-k="alpha" data-d="-1">−</button><output id="te-alpha"></output><button type="button" data-k="alpha" data-d="1">+</button></div>
+    <div class="row"><button type="button" id="te-reset">처음 배치로</button><button type="button" id="te-done">완료</button></div>
   </div>
   <div id="panel">
     <label for="player-select">플레이어</label>

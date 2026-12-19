@@ -110,6 +110,22 @@ function pushEnemyToRoom(e, d, side) {
   burst(side === 'W' ? 8 : W - 8, e.y + e.h / 2, '#fff3b0', 8, 160);
 }
 
+// 맞고 밀려난 적이 바닥 구멍(열린 아래 문) 위로 가면 아래 방으로 떨어짐
+// 떨어진 방이 가시 방이면 가시에 부서진 것으로 침 (처치 1마리)
+function holeBelowOpen() {
+  return !!level.doors[roomId]?.S && tiles[ROWS - 1][7] === 0 && tiles[ROWS - 1][8] === 0;
+}
+const overHole = e => e.x >= 7 * TS - 1 && e.x + e.w <= 9 * TS + 1;
+function dropEnemyToRoom(e) {
+  const d = level.doors[roomId].S, list = level.enemies[roomId], i = list.indexOf(e.info);
+  if (i >= 0) list.splice(i, 1);
+  e.info.hp = e.hp;
+  e.info.col = (e.x - (TS - e.w) / 2) / TS;                            // 아래 방에서도 같은 가로 위치(천장 구멍 밑)
+  if (isHard(d.to)) e.info.dead = true;
+  (level.enemies[d.to] = level.enemies[d.to] || []).push(e.info);
+  e.gone = true;
+}
+
 function moveBox(e, dx, dy) {
   let hitX = false, hitY = false;
   const sx = Math.ceil(Math.abs(dx) / 4) || 1;
@@ -138,6 +154,7 @@ function updateEnemies(dt) {
   const pcx = player.x + player.w / 2, pcy = player.y + player.h / 2;
   for (const e of enemies) {
     if (e.exiting) { e.x += e.exiting * 380 * dt; continue; }   // 문 밖으로 날아가는 중
+    if (e.falling) { e.vy = Math.min(e.vy + GRAVITY * dt, MAX_FALL); e.y += e.vy * dt; continue; }   // 바닥 구멍으로 떨어지는 중
     e.t += dt;
     if (e.hurt > 0) e.hurt -= dt;
     if (e.flash > 0) e.flash -= dt;
@@ -296,7 +313,10 @@ function updateEnemies(dt) {
     }
     if (e.y < TS) { e.y = TS; if (e.vy < 0) e.vy = 0; }
     const floorTop = (ROWS - 1) * TS;
-    if (e.y + e.h > floorTop) { e.y = floorTop - e.h; if (e.vy > 0) e.vy = 0; }
+    const flying = ['swoop', 'sniper', 'phase'].includes(e.T.ai);
+    if (!e.falling && !flying && (e.kbx || e.stun > 0) && e.y + e.h > floorTop - 2 && overHole(e) && holeBelowOpen()) e.falling = true;
+    if (e.falling) { if (e.y > RH) dropEnemyToRoom(e); }
+    else if (e.y + e.h > floorTop) { e.y = floorTop - e.h; if (e.vy > 0) e.vy = 0; }
   }
   if (enemies.some(e => e.gone)) enemies = enemies.filter(e => !e.gone);
 
