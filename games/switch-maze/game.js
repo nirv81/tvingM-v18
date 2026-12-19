@@ -187,6 +187,7 @@ function enterRoom(id, exitDir) {
     p.vy = Math.min(p.vy, -560);   // 바닥 위로 올라설 만큼은 솟아오르게 (그대로 두면 구멍으로 다시 떨어짐)
   }
   p.spawn = { x: p.x, y: p.y }; // 가시에 닿으면 여기서 다시 시작
+  clearSpawnArea(p.x + p.w / 2, p.y + p.h / 2, ...(exitDir === 'S' ? [(ROWS - 1.5) * TS] : []));   // 들어오자마자 적에게 맞지 않게 (천장에서 떨어질 때는 내려앉을 바닥 기준)
   if (exitDir) { message = BIOMES[level.biome[id]].name + (isHard(id) ? ' · 가시 방' : ''); msgTimer = 1.4; sfx('room'); }
   roomBanner = 1.6;
 }

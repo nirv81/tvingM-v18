@@ -1,5 +1,5 @@
 // 오프라인에서도 열리도록 게임 파일을 저장해 두는 서비스 워커 (홈 화면 설치용)
-const CACHE = 'mecha-labyrinth-v4';
+const CACHE = 'mecha-labyrinth-v5';
 const CORE = ['./', './index.html', './levels.js', './audio.js', './sprites.js', './enemies.js', './storage.js', './game.js', './ui.js', './touch.js', './manifest.webmanifest'];
 self.addEventListener('install', e => e.waitUntil(caches.open(CACHE).then(c => c.addAll(CORE)).then(() => self.skipWaiting())));
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim())));
