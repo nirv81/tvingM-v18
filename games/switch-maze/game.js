@@ -1,6 +1,6 @@
 // 메카 래버린스 (옛 이름: 스위치 미로) – HTML canvas, 외부 라이브러리 없음
 // 옆에서 보는 화면(횡스크롤)에서 점프로 방과 방 사이를 오가요.
-const VERSION = '1.0.1';   // 업데이트할 때마다 올림 (CHANGELOG.md)
+const VERSION = '1.1.0';   // 업데이트할 때마다 올림 (CHANGELOG.md)
 const TS = 40;              // 타일 크기(px)
 const COLS = 16, ROWS = 10; // 방 하나의 타일 수
 const HUD = 48;             // 위쪽 정보 표시줄 높이
@@ -155,6 +155,12 @@ function buildTiles(id) {
       }
     }
   }
+  // 가시덤불 바이옴: 옆문 바로 안쪽을 덤불(8)이 막음. 검으로 베면 사라짐 (한 번 베면 그 판 동안 그대로)
+  if (BIOME_FX[level.biome[id]]?.id === 'thorns') {
+    const cut = (level.fxData ||= {})[id]?.cut || {};
+    if (doors.W && !cut.W) t[7][1] = t[8][1] = 8;
+    if (doors.E && !cut.E) t[7][COLS - 2] = t[8][COLS - 2] = 8;
+  }
   if (hard) {
     // 까다로운 방: 가운데 바닥이 가시. 모양 4가지 (모두 점프 한 번으로 건널 수 있음, 자동 테스트로 확인)
     for (let c = 3; c <= 11; c++) t[ROWS - 1][c] = 3;
@@ -171,6 +177,7 @@ function buildTiles(id) {
 }
 
 function enterRoom(id, exitDir) {
+  fxLeave();   // 연금술로 작아졌던 몸 원래대로
   roomId = id;
   visited.add(id);
   tiles = buildTiles(id);
@@ -246,6 +253,18 @@ function onSpikes() {
   }
   return false;
 }
+// 검으로 덤불(8) 베기. 벤 게 있으면 true
+function cutThorns(box) {
+  let cut = false;
+  for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) {
+    if (tiles[r][c] !== 8 || !overlap(box, { x: c * TS, y: r * TS, w: TS, h: TS })) continue;
+    const side = c < COLS / 2 ? 'W' : 'E';
+    ((level.fxData ||= {})[roomId] ||= {}).cut = { ...(level.fxData[roomId].cut || {}), [side]: true };
+    for (let rr = 0; rr < ROWS; rr++) if (tiles[rr][c] === 8) { tiles[rr][c] = 0; burst(c * TS + 20, rr * TS + 20, '#9fba80', 12, 180); }
+    sfx('crumble'); cut = true;
+  }
+  return cut;
+}
 function hits(x, y) {
   const { w, h } = player;
   for (const px of [x, x + w / 2, x + w - 1]) for (const py of [y, y + h / 2, y + h - 1]) if (solidAt(px, py)) return true;
@@ -279,7 +298,7 @@ function say(t, s = 2.5) { message = t; msgTimer = s; }
 
 // 적을 쓰러뜨리면 20% 확률로 회복 아이템 (이 방에 남아 있음)
 function maybeDrop(x, y) {
-  if (Math.random() >= DROP_CHANCE * (roomFx() === 'gold' ? 2 : 1)) return;   // 황금 금고는 2배
+  if (Math.random() >= DROP_CHANCE) return;
   (level.drops[roomId] ||= []).push({ x, y: y - 10, vy: -250, kind: Math.random() < 0.7 ? 'half' : 'full', taken: false });
 }
 function usePotion(kind) {
@@ -387,6 +406,7 @@ function update(dt) {
     else if (jumpPressed && P.swim) {             // 물속: 공중에서도 계속 헤엄쳐 오름
       p.vy = -P.jumpV * 0.6; p.jumpBuf = 0; burst(p.x + p.w / 2, p.y + p.h, '#9fe3ff', 5, 80); sfx('jump');
     }
+    else if (jumpPressed && fxWallJump()) p.jumpBuf = 0;   // 덩굴 벽: 벽 점프
     else if (jumpPressed && p.airJumps > 0) {
       p.vy = -P.jumpV; p.airJumps--; p.jumpBuf = 0;
       burst(p.x + p.w / 2, p.y + p.h, COLORS.jump, 8, 120); sfx('djump');
@@ -420,6 +440,7 @@ function update(dt) {
   updateEnemies(dt * fxEnemyTime());
   if (p.attack > 0) {
     const r = swordHit(swordBox(), p.attackDown);
+    if (cutThorns(swordBox())) r.hit = (r.hit || 0) + 1;
     if (r.hit) { freeze = 0.08; addShake(4); }
     if (r.bounce && !p.swingHit) {       // 내려찍기 성공 → 위로 튕기고 공중 점프 회복
       p.vy = -JUMP_V * 0.8; p.airJumps = hasDoubleJump ? 1 : 0; p.attack = 0; p.swingHit = true;
@@ -427,7 +448,8 @@ function update(dt) {
   }
   for (const sh of pshots) {
     sh.x += sh.vx * dt;
-    if (solidAt(sh.x + sh.w / 2, sh.y + 2) || sh.x < -20 || sh.x > W + 20) { sh.dead = true; burst(sh.x + 6, sh.y + 2, '#7ce0f0', 4, 80); }
+    if (solidAt(sh.x + sh.w / 2, sh.y + 2) && fxBounce(sh, dt)) { /* 반사 수정: 한 번 튕김 */ }
+    else if (solidAt(sh.x + sh.w / 2, sh.y + 2) || sh.x < -20 || sh.x > W + 20) { sh.dead = true; burst(sh.x + 6, sh.y + 2, '#7ce0f0', 4, 80); }
     else if (shotHit(sh)) { sh.dead = true; freeze = Math.max(freeze, 0.05); addShake(2); }
   }
   pshots = pshots.filter(sh => !sh.dead);
@@ -471,10 +493,10 @@ function update(dt) {
       say('총을 얻었어요! K 또는 C 키로 바라보는 쪽에 쏴요.', 3);
     }
     if (roomId === level.goal) {
-      const kills = killCount(), killPts = killPoints();   // 황금 금고에서 쓰러뜨린 적은 2배
+      const kills = killCount(), killPts = killPoints(), bonus = level.bonus || 0;   // 처치 점수 = 체력 1당 50점, 보물 상자 +500
       const best = bestScore(currentPlayer()?.id, level.index);
-      result = { ...addScore(level.index, level.time, kills, killPts), time: level.time, kills, best };
-      result.parts = { clear: 1000, kill: killPts * 100, time: result.score - 1000 - killPts * 100 };
+      result = { ...addScore(level.index, level.time, kills, killPts, bonus), time: level.time, kills, best };
+      result.parts = { clear: 1000, kill: killPts, bonus, time: result.score - 1000 - killPts - bonus };
       state = 'clear'; clearT = 0; music(null); sfx('clear');
     }
   }
@@ -518,7 +540,7 @@ function doorHints() {
 }
 
 function killCount() { return Object.values(level.enemies).flat().filter(e => e.dead).length; }
-function killPoints() { return Object.values(level.enemies).flat().reduce((n, e) => n + (e.dead ? (e.gold ? 2 : 1) : 0), 0); }
+function killPoints() { return Object.values(level.enemies).flat().reduce((n, e) => n + (e.dead ? enemyPoints(e.kind) : 0), 0); }
 
 function swordBox() {
   const p = player;
@@ -550,6 +572,13 @@ function drawHeroImage(name, cx, bottom, facing, opts = {}) {
   return true;
 }
 function drawRobot(p) {
+  if (p.h >= 30) return drawRobotBody(p);
+  const cx = p.x + p.w / 2, b = p.y + p.h, k = p.h / 30;   // 연금술로 작아졌을 때
+  ctx.save(); ctx.translate(cx, b); ctx.scale(k, k); ctx.translate(-cx, -b);
+  drawRobotBody({ ...p, x: cx - 12, y: b - 30, w: 24, h: 30 });
+  ctx.restore();
+}
+function drawRobotBody(p) {
   if (state === 'dying' || state === 'over') return;
   if (p.inv > 0.06 && Math.floor(p.inv * 15) % 2) return; // 맞은 뒤 깜빡임 (대시 무적은 안 깜빡임)
   const { x, y, facing: f } = p;
@@ -735,6 +764,11 @@ function drawRoom(dt = 0) {
         ctx.fillStyle = '#c9cbd6';
         for (let k = 0; k < 4; k++) { ctx.beginPath(); ctx.moveTo(x + k * 10, y + TS); ctx.lineTo(x + k * 10 + 5, y + 12); ctx.lineTo(x + k * 10 + 10, y + TS); ctx.fill(); }
       }
+    } else if (v === 8) {                         // 가시덤불 (검으로 베면 사라짐)
+      ctx.fillStyle = '#2f3b22'; ctx.fillRect(x + 4, y, TS - 8, TS);
+      ctx.strokeStyle = '#9fba80'; ctx.lineWidth = 2;
+      for (let k = 0; k < 5; k++) { const yy = y + 4 + k * 8, s = k % 2 ? 1 : -1; ctx.beginPath(); ctx.moveTo(x + 6, yy); ctx.lineTo(x + TS - 6, yy + 4); ctx.moveTo(x + TS / 2, yy + 2); ctx.lineTo(x + TS / 2 + s * 12, yy - 3); ctx.stroke(); }
+      ctx.fillStyle = '#d9e8b0'; for (let k = 0; k < 4; k++) ctx.fillRect(x + 8 + (k * 9) % 24, y + 6 + k * 9, 3, 3);
     } else if (v === 4) {                         // 밟으면 부서지는 발판
       const cr = crumbles[r + ',' + c];
       if (cr?.gone > 0) { ctx.strokeStyle = 'rgba(168,162,158,.3)'; ctx.setLineDash([4, 4]); ctx.strokeRect(x + 2, y + 2, TS - 4, 12); ctx.setLineDash([]); continue; }
@@ -1138,15 +1172,17 @@ function drawClear() {
   const show = (t0, v) => Math.round(v * Math.min(1, Math.max(0, (clearT - t0) / 0.6)));
   const X = W / 2 - 70;
   text('클리어', X, 150, 15, '#dfe6f5'); text(`${show(0.3, result.parts.clear)}`, X + 230, 150, 15, '#fff', 'right');
-  text(`처치 ${result.kills}마리 × 100`, X, 176, 15, '#dfe6f5'); text(`${show(0.8, result.parts.kill)}`, X + 230, 176, 15, '#fff', 'right');
-  text(`시간 보너스 (${result.time.toFixed(1)}초 / 기준 ${PAR_TIME[level.index]}초)`, X, 202, 13, '#dfe6f5', 'left', false); text(`${show(1.3, result.parts.time)}`, X + 230, 202, 15, '#fff', 'right');
-  ctx.fillStyle = '#5fa8d8'; ctx.fillRect(X, 220, 230, 2);
-  text('점수', X, 244, 18, '#f7c95c'); goldText(`${show(1.9, result.score)}`, X + 230, 244, 28, 'right');
+  text(`처치 ${result.kills}마리 (체력 1당 50)`, X, 176, 15, '#dfe6f5'); text(`${show(0.8, result.parts.kill)}`, X + 230, 176, 15, '#fff', 'right');
+  const dy = result.parts.bonus ? 24 : 0;
+  if (dy) { text('💰 보물 상자', X, 200, 15, '#f5cf5b'); text(`${show(1.0, result.parts.bonus)}`, X + 230, 200, 15, '#fff', 'right'); }
+  text(`시간 보너스 (${result.time.toFixed(1)}초 / 기준 ${PAR_TIME[level.index]}초)`, X, 202 + dy, 13, '#dfe6f5', 'left', false); text(`${show(1.3, result.parts.time)}`, X + 230, 202 + dy, 15, '#fff', 'right');
+  ctx.fillStyle = '#5fa8d8'; ctx.fillRect(X, 220 + dy, 230, 2);
+  text('점수', X, 244 + dy, 18, '#f7c95c'); goldText(`${show(1.9, result.score)}`, X + 230, 244 + dy, 28, 'right');
   const isNew = !result.best || result.score > result.best.score;
   if (clearT > 2.5) {
-    if (isNew) text('★ 개인 신기록! ★', X + 115, 278, 16, Math.floor(clearT * 4) % 2 ? '#ff7b9c' : '#ffd1dc', 'center');
-    else if (result.best) text(`내 최고 기록 ${result.best.score}`, X + 115, 278, 14, '#9fc3e8', 'center', false);
-    text(`${currentPlayer()?.name ?? ''} ${result.rank ? '· 랭킹 ' + result.rank + '위' : ''}`, X + 115, 302, 14, '#7ce0f0', 'center');
+    if (isNew) text('★ 개인 신기록! ★', X + 115, 278 + dy * 0.6, 16, Math.floor(clearT * 4) % 2 ? '#ff7b9c' : '#ffd1dc', 'center');
+    else if (result.best) text(`내 최고 기록 ${result.best.score}`, X + 115, 278 + dy * 0.6, 14, '#9fc3e8', 'center', false);
+    text(`${currentPlayer()?.name ?? ''} ${result.rank ? '· 랭킹 ' + result.rank + '위' : ''}`, X + 115, 302 + dy * 0.6, 14, '#7ce0f0', 'center');
   }
   text('Enter·클릭: 단계 선택 · L: 랭킹 · R: 같은 단계 새 지도', W / 2, 352, 12, '#9aa6c8', 'center', false);
   text('조이패드: A 다시 · Menu 단계 선택 · Y 랭킹', W / 2, 372, 12, '#9aa6c8', 'center', false);
