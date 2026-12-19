@@ -1,5 +1,6 @@
 // 메카 래버린스 (옛 이름: 스위치 미로) – HTML canvas, 외부 라이브러리 없음
 // 옆에서 보는 화면(횡스크롤)에서 점프로 방과 방 사이를 오가요.
+const VERSION = '1.0.1';   // 업데이트할 때마다 올림 (CHANGELOG.md)
 const TS = 40;              // 타일 크기(px)
 const COLS = 16, ROWS = 10; // 방 하나의 타일 수
 const HUD = 48;             // 위쪽 정보 표시줄 높이
@@ -21,7 +22,7 @@ const POTION_SPOT = { x: 1.5 * TS, y: 8.5 * TS }; // 보통 방에 놓인 회복
 const HARD_POTION_SPOT = {
   stones:  { x: 7.5 * TS, y: 5.5 * TS },   // 가운데 높은 발판 위
   moving:  { x: 6.5 * TS, y: 6.5 * TS },   // 두 움직이는 발판 사이 위 (발판을 타고 지나가며)
-  crumble: { x: 6.5 * TS, y: 6.5 * TS },   // 두 번째 무너지는 발판 위
+  crumble: { x: 8 * TS,   y: 6.5 * TS },   // 가운데 무너지는 발판 위
   blink:   { x: 8 * TS,   y: 6.5 * TS },   // 가운데 파란 깜빡 발판 위
 };
 const potionSpot = id => (isHard(id) ? HARD_POTION_SPOT[level.hardType[id]] : POTION_SPOT);
@@ -31,6 +32,7 @@ const POTION = { half: { name: '50% 회복', key: 'Q', color: '#4ade80', heal: M
                  full: { name: '100% 회복', key: 'E', color: '#f43f5e', heal: MAX_HP } };
 const DROP_CHANCE = 0.2;     // 적이 회복 아이템을 떨어뜨릴 확률
 const GUN = { cooldown: 0.35, speed: 520 };   // 총: 0.35초마다 한 발, 적에게 피해 1
+const CRUMBLE = { delay: 0.6, gone: 2.2 };  // 무너지는 발판: 밟고 0.6초 뒤 무너지고 2.2초 뒤 복구
 const DASH = { time: 0.16, speed: 560, cooldown: 0.45 }; // 대시: 0.16초 동안 약 90px 돌진, 그동안 무적. 공중에서는 한 번
 
 // ---------- 바이옴 30종: FJ 디자인 시트의 방 30가지. 방마다 랜덤 ----------
@@ -129,6 +131,7 @@ function buildTiles(id) {
   }
   const doors = level.doors[id];
   const wallOnLeft = doors.W && doors.W.wall;
+  const hard = isHard(id);
   for (const d in doors) {
     const door = doors[d];
     const color = door.lock && door.lock !== 'jump' ? door.lock : null;
@@ -145,17 +148,19 @@ function buildTiles(id) {
         for (let c = 12; c <= 14; c++) t[6][c] = 1;
         for (let c = 8; c <= 10; c++) t[3][c] = 1;
       } else {
-        for (let c = 1; c <= 3; c++) t[6][c] = 1;
-        for (let c = 5; c <= 7; c++) t[3][c] = 1;
+        // 가시 방에서는 아래에서 뚫고 올라갈 수 있는 발판(7)으로: 가시 위 발판에서 점프할 때 머리가 부딪히지 않게
+        const v = hard ? 7 : 1;
+        for (let c = 1; c <= 3; c++) t[6][c] = v;
+        for (let c = 5; c <= 7; c++) t[3][c] = v;
       }
     }
   }
-  if (isHard(id)) {
-    // 까다로운 방: 가운데 바닥이 가시. 모양 4가지 (모두 점프 한 번으로 건널 수 있음)
+  if (hard) {
+    // 까다로운 방: 가운데 바닥이 가시. 모양 4가지 (모두 점프 한 번으로 건널 수 있음, 자동 테스트로 확인)
     for (let c = 3; c <= 11; c++) t[ROWS - 1][c] = 3;
     const type = level.hardType[id];
     if (type === 'stones') { t[7][4] = 1; t[6][7] = 1; t[7][10] = 1; }
-    if (type === 'crumble') for (const c of [4, 6, 8, 10]) t[7][c] = 4;
+    if (type === 'crumble') { t[7][4] = t[7][5] = 4; t[7][7] = t[7][8] = 4; t[7][10] = t[7][11] = 4; }   // 두 칸짜리 3개
     if (type === 'blink') { t[7][4] = t[7][5] = 5; t[7][7] = t[7][8] = 6; t[7][10] = t[7][11] = 5; }
   } else if (!doors.N && !Object.values(doors).some(d => d.wall)) {
     // 보통 방: 공중 발판으로 지형에 변화를 줌
@@ -201,16 +206,16 @@ function solidAt(px, py) {
   const c = Math.floor(px / TS), r = Math.floor(py / TS);
   if (r < 0 || r >= ROWS || c < 0 || c >= COLS) return false; // 방 밖 = 다음 방으로 가는 길
   const v = tiles[r][c];
-  return v !== 0 && v !== 3 && v !== 4 && v !== 5 && v !== 6; // 가시·특수 발판은 벽이 아님
+  return v !== 0 && v !== 3 && v !== 4 && v !== 5 && v !== 6 && v !== 7; // 가시·특수 발판은 벽이 아님
 }
-// 특수 발판(무너지는·깜빡이는)은 위에서 내려올 때만 밟힘
+// 특수 발판(무너지는·깜빡이는·뚫고 올라가는)은 위에서 내려올 때만 밟힘
 function blinkOn(v) { const ph = (roomT + (v === 6 ? 2 : 0)) % 4; return ph < 2.5; }
 function oneWayAt(r, c) {
   if (r < 0 || r >= ROWS || c < 0 || c >= COLS) return false;
   const v = tiles[r][c];
   if (v === 4) return !(crumbles[r + ',' + c]?.gone > 0);
   if (v === 5 || v === 6) return blinkOn(v);
-  return false;
+  return v === 7;
 }
 function landOneWay(prevBottom) {
   const p = player, bottom = p.y + p.h;
@@ -221,7 +226,7 @@ function landOneWay(prevBottom) {
       const c = Math.floor(px / TS);
       if (oneWayAt(r, c)) {
         p.y = top - p.h;
-        if (tiles[r][c] === 4 && !crumbles[r + ',' + c]) crumbles[r + ',' + c] = { t: 0.45, gone: 0 };
+        if (tiles[r][c] === 4 && !crumbles[r + ',' + c]) crumbles[r + ',' + c] = { t: CRUMBLE.delay, gone: 0 };
         return true;
       }
     }
@@ -325,7 +330,7 @@ function update(dt) {
   for (const k in crumbles) {
     const cr = crumbles[k];
     if (cr.gone > 0) { cr.gone -= dt; if (cr.gone <= 0) delete crumbles[k]; }
-    else if ((cr.t -= dt) <= 0) { cr.gone = 2.5; const [r, c] = k.split(',').map(Number); burst(c * TS + 20, r * TS + 10, '#a8a29e', 10, 120); sfx('crumble'); }
+    else if ((cr.t -= dt) <= 0) { cr.gone = CRUMBLE.gone; const [r, c] = k.split(',').map(Number); burst(c * TS + 20, r * TS + 10, '#a8a29e', 10, 120); sfx('crumble'); }
   }
   if (p.plat) moveAxis('x', p.plat.dx);   // 발판을 타고 같이 움직임
 
@@ -649,6 +654,11 @@ function buildBackground() {
         c = e + 1;
       } else c++;
     }
+  }
+  for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) {   // 뚫고 올라가는 발판(7)도 떠 있는 발판 그림으로
+    if (tiles[r][c] !== 7 || tiles[r][c - 1] === 7) continue;
+    let e = c; while (e + 1 < COLS && tiles[r][e + 1] === 7) e++;
+    drawPlatform(g, bi, r, c, e, R);
   }
   for (let r = 0; r < ROWS; r++) for (let col = 0; col < COLS; col++) if (tiles[r][col] === 1 && !floating.has(r * COLS + col)) drawWallTile(g, B, bi, r, col, R);
   return c;
@@ -1108,6 +1118,7 @@ function drawMenu() {
   text('←→ 이동 · Space 점프(짧게=낮게) · J 검 · 공중 ↓+J 내려찍기 · K 총 · Shift 대시 · Q/E 회복 · M 지도 · Esc 일시정지', W / 2, 394, 11, '#c9d3ea', 'center', false);
   text('조이패드: A 점프 · X 검 · B 총 · RT 대시 · LB/RB 회복 · Y 지도 · Menu 일시정지', W / 2, 412, 11, '#c9d3ea', 'center', false);
   text(`N 소리 ${audioSet.music || audioSet.sfx ? '켜짐 🔊' : '꺼짐 🔇'}`, W / 2, 430, 11, '#7c8ab0', 'center', false);
+  text('v' + VERSION, W - 18, 430, 10, '#5d6a90', 'right', false);
 }
 
 // ---------- 클리어 화면: 점수가 차례로 올라감 ----------
