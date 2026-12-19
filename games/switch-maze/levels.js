@@ -122,6 +122,10 @@ function tryGenerate(cfg, rnd) {
   const gunCands = [...reach([])].filter(id => !used.has(id) && !hardRooms.includes(id));
   const gunRoom = pick(gunCands.filter(id => !path.includes(id))) || pick(gunCands) || null;
   if (!gunRoom) return null;
+  // 대시 아이템: 같은 조건으로 총과 다른 방에
+  const dashCands = gunCands.filter(id => id !== gunRoom);
+  const dashRoom = pick(dashCands.filter(id => !path.includes(id))) || pick(dashCands) || null;
+  if (!dashRoom) return null;
 
   // 7) 까다로운 방 모양, 보통 방의 공중 발판 모양(0 = 없음), 회복 아이템 방 10%
   const hardType = {};
@@ -146,7 +150,7 @@ function tryGenerate(cfg, rnd) {
     links: edges.map(e => e.lock ? [e.a, e.b, e.lock] : [e.a, e.b]),
     switches,
     doubleJumpItem: item,
-    gunRoom,
+    gunRoom, dashRoom,
     start: path[0],
     goal,
   };
