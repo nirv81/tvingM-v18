@@ -52,3 +52,9 @@ function topScores(levelIndex, n = 10) {
   return saveData.scores.filter(s => s.level === levelIndex).sort((a, b) => b.score - a.score || a.time - b.time).slice(0, n);
 }
 function playerName(id) { return saveData.players.find(p => p.id === id)?.name ?? '(삭제됨)'; }
+// 한 플레이어의 단계별 최고 기록 (없으면 null)
+function bestScore(playerId, levelIndex) {
+  if (!playerId) return null;
+  return saveData.scores.filter(s => s.playerId === playerId && s.level === levelIndex)
+    .sort((a, b) => b.score - a.score || a.time - b.time)[0] || null;
+}

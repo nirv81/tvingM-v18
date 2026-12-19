@@ -9,7 +9,11 @@ const LEVEL_CONFIG = [
 const HARD_RATIO = 0.2;     // 플랫포밍이 까다로운 방의 비율
 const ENEMY_RATIO = 0.3;    // 적이 나오는 방의 비율
 // 적 10종 (움직임은 enemies.js)
-const ENEMY_KINDS = ['slime', 'beetle', 'bat', 'frog', 'boar', 'ghost', 'turret', 'golem', 'drone', 'rock'];
+const ENEMY_KINDS = ['crawler', 'buzzer', 'saw', 'hopper', 'sniper', 'bomber', 'ram', 'phantom', 'turret', 'golem'];
+const BIOME_COUNT = 20;      // 바이옴 종류 수 (모양은 game.js의 BIOMES)
+const POTION_ROOM_RATIO = 0.1; // 체력 회복 아이템이 놓인 방의 비율
+// 까다로운 방 모양 4가지: 고정 발판 / 움직이는 발판 / 무너지는 발판 / 깜빡이는 발판
+const HARD_TYPES = ['stones', 'moving', 'crumble', 'blink'];
 
 const STEP = { N: [0, -1], S: [0, 1], W: [-1, 0], E: [1, 0] };
 
@@ -114,8 +118,32 @@ function tryGenerate(cfg, rnd) {
     for (let k = 0; k < n; k++) enemies[id].push({ kind: pick(ENEMY_KINDS), col: cols[k] });
   }
 
+  // 총 아이템: 문을 하나도 열지 않고 갈 수 있는 방 중 하나(시작·도착·열쇠 방·가시 방 제외)에 놓음
+  const gunCands = [...reach([])].filter(id => !used.has(id) && !hardRooms.includes(id));
+  const gunRoom = pick(gunCands.filter(id => !path.includes(id))) || pick(gunCands) || null;
+  if (!gunRoom) return null;
+  // 대시 아이템: 같은 조건으로 총과 다른 방에
+  const dashCands = gunCands.filter(id => id !== gunRoom);
+  const dashRoom = pick(dashCands.filter(id => !path.includes(id))) || pick(dashCands) || null;
+  if (!dashRoom) return null;
+
+  // 7) 까다로운 방 모양, 보통 방의 공중 발판 모양(0 = 없음), 회복 아이템 방 10%
+  const hardType = {};
+  const typeOrder = shuffle([...HARD_TYPES]);   // 4가지가 고르게 나오도록 섞어서 돌아가며
+  hardRooms.forEach((id, i) => { hardType[id] = typeOrder[i % typeOrder.length]; });
+  const deco = {};
+  const biome = {};   // 방마다 20가지 바이옴(분위기) 중 하나를 랜덤으로
+  for (const id of Object.keys(rooms)) { deco[id] = Math.floor(rnd() * 5); biome[id] = Math.floor(rnd() * BIOME_COUNT); }
+  const potions = {};
+  const potionCount = Math.max(1, Math.round(cfg.rooms * POTION_ROOM_RATIO));
+  for (const id of shuffle(Object.keys(rooms).filter(id => id !== path[0] && !hardRooms.includes(id))).slice(0, potionCount))
+    potions[id] = { kind: rnd() < 0.7 ? 'half' : 'full', taken: false };
+  // 까다로운 방(가시 방)에는 건너가야 할 이유가 있도록 항상 회복 아이템을 둠 (가시 위 발판 쪽, 위치는 game.js)
+  for (const id of hardRooms) potions[id] = { kind: rnd() < 0.5 ? 'half' : 'full', taken: false, hard: true };
+
   return {
     name: cfg.name,
+    hardType, deco, potions, biome,
     mapW: cfg.mapW, mapH: cfg.mapH,
     hardRooms,
     enemies,
@@ -124,6 +152,7 @@ function tryGenerate(cfg, rnd) {
     links: edges.map(e => e.lock ? [e.a, e.b, e.lock] : [e.a, e.b]),
     switches,
     doubleJumpItem: item,
+    gunRoom, dashRoom,
     start: path[0],
     goal,
   };
