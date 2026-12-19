@@ -1,11 +1,35 @@
 // 단계 설정 + 랜덤 지도 만들기
 // 플레이할 때마다 generateLevel()이 새 지도를 만들어요. 항상 깰 수 있는 지도만 나오도록
 // "자물쇠와 열쇠" 순서를 지켜서 만듭니다.
+// 스위치 색 10가지 (순서대로 씀). 그림은 FJ 문·스위치 시트에서
+const SWITCH_COLORS = ['red', 'blue', 'green', 'yellow', 'orange', 'purple', 'pink', 'white', 'copper', 'cyan'];
 const LEVEL_CONFIG = [
-  { name: '1단계', rooms: 10, mainPath: 5,  mapW: 5,  mapH: 4, colors: ['red'],                  doubleJump: false },
-  { name: '2단계', rooms: 30, mainPath: 12, mapW: 8,  mapH: 6, colors: ['red', 'blue'],          doubleJump: true },
-  { name: '3단계', rooms: 50, mainPath: 18, mapW: 10, mapH: 8, colors: ['red', 'blue', 'green'], doubleJump: true },
+  { name: '1단계', rooms: 10,  mainPath: 5,  mapW: 5,  mapH: 4,  colors: SWITCH_COLORS.slice(0, 1),  doubleJump: false, easy: true },
+  { name: '2단계', rooms: 30,  mainPath: 12, mapW: 8,  mapH: 6,  colors: SWITCH_COLORS.slice(0, 3),  doubleJump: true },
+  { name: '3단계', rooms: 50,  mainPath: 18, mapW: 10, mapH: 8,  colors: SWITCH_COLORS.slice(0, 5),  doubleJump: true },
+  { name: '4단계', rooms: 100, mainPath: 30, mapW: 14, mapH: 11, colors: SWITCH_COLORS.slice(0, 10), doubleJump: true },
 ];
+// 바이옴 효과 (FJ 요청: 30개 중 15개). 번호 = 바이옴 번호 - 1 (game.js BIOMES 순서)
+//  boost: 점프가 높아지는 효과 → 더블 점프 문이 있는 방에는 안 나오게 (더블 점프 없이 넘으면 안 되니까)
+//  hard: 까다로운 방(가시 방)에서는 너무 어려워서 안 나오게
+//  easy: 1단계에도 나와도 되는 쉬운 효과
+const BIOME_FX = {
+  7:  { id: 'heat',    hard: true },
+  20: { id: 'lava',    hard: true },
+  12: { id: 'slime',   hard: true },
+  27: { id: 'flesh',   hard: true },
+  6:  { id: 'ice',     hard: true },
+  16: { id: 'lowgrav', boost: true, easy: true },
+  11: { id: 'station', boost: true, hard: true },
+  4:  { id: 'swamp',   boost: true, hard: true },
+  24: { id: 'wind',    hard: true },
+  22: { id: 'water',   boost: true, hard: true },
+  28: { id: 'dark',    hard: true },
+  25: { id: 'flicker', easy: true, hard: true },
+  18: { id: 'slowmo',  easy: true },
+  14: { id: 'quantum', hard: true },
+  29: { id: 'gold',    easy: true },
+};
 const HARD_RATIO = 0.2;     // 플랫포밍이 까다로운 방의 비율
 const ENEMY_RATIO = 0.3;    // 적이 나오는 방의 비율
 // 적 30종 (FJ 디자인 시트 번호, 움직임은 enemies.js)
@@ -110,7 +134,7 @@ function tryGenerate(cfg, rnd) {
   const enemyCandidates = shuffle(Object.keys(rooms).filter(id => id !== path[0] && !hardRooms.includes(id)));
   if (enemyCandidates.length < enemyCount) return null;
   const enemies = {};
-  const maxPer = cfg.rooms >= 50 ? 3 : 2;
+  const maxPer = cfg.rooms >= 50 ? 3 : 2;   // 4단계도 최대 3
   for (const id of enemyCandidates.slice(0, enemyCount)) {
     const cols = shuffle([4, 5, 6, 9, 10, 11]); // 7·8열은 바닥 구멍이 있을 수 있어 비움
     enemies[id] = [];
@@ -133,7 +157,15 @@ function tryGenerate(cfg, rnd) {
   hardRooms.forEach((id, i) => { hardType[id] = typeOrder[i % typeOrder.length]; });
   const deco = {};
   const biome = {};   // 방마다 30가지 바이옴(분위기) 중 하나를 랜덤으로
-  for (const id of Object.keys(rooms)) { deco[id] = Math.floor(rnd() * 5); biome[id] = Math.floor(rnd() * BIOME_COUNT); }
+  // 바이옴 효과 제한: 더블 점프 문 양쪽 방은 점프가 높아지는 효과 금지, 가시 방은 어려운 효과 금지, 1단계는 쉬운 효과만
+  const jumpRooms = new Set(); for (const e of edges) if (e.lock === 'jump') { jumpRooms.add(e.a); jumpRooms.add(e.b); }
+  const biomeOk = (id, b) => { const fx = BIOME_FX[b]; if (!fx) return true;
+    return !(fx.boost && jumpRooms.has(id)) && !(fx.hard && hardRooms.includes(id)) && !(cfg.easy && !fx.easy) && id !== path[0]; };
+  for (const id of Object.keys(rooms)) {
+    deco[id] = Math.floor(rnd() * 5);
+    let b; do b = Math.floor(rnd() * BIOME_COUNT); while (!biomeOk(id, b));
+    biome[id] = b;
+  }
   const potions = {};
   const potionCount = Math.max(1, Math.round(cfg.rooms * POTION_ROOM_RATIO));
   for (const id of shuffle(Object.keys(rooms).filter(id => id !== path[0] && !hardRooms.includes(id))).slice(0, potionCount))
@@ -158,4 +190,4 @@ function tryGenerate(cfg, rnd) {
   };
 }
 
-if (typeof module !== 'undefined') module.exports = { LEVEL_CONFIG, generateLevel };
+if (typeof module !== 'undefined') module.exports = { LEVEL_CONFIG, generateLevel, BIOME_FX };

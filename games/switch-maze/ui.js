@@ -71,7 +71,17 @@
   window.uiMessage = t => { msg.textContent = t; };
   // 소리 켜기/끄기 (게임 안에서는 N 키)
   const soundBtn = $('sound-btn');
-  const showSound = () => { const on = audioSet.music || audioSet.sfx; soundBtn.textContent = on ? '소리 켜짐 🔊' : '소리 꺼짐 🔇'; soundBtn.setAttribute('aria-pressed', on); };
+  const showSound = () => {
+    const on = audioSet.music || audioSet.sfx; soundBtn.textContent = on ? '소리 켜짐 🔊' : '소리 꺼짐 🔇'; soundBtn.setAttribute('aria-pressed', on);
+    for (const k of ['music', 'sfx']) $(k + '-vol').value = audioSet[k] ? Math.round(audioSet[k + 'Vol'] * 100) : 0;
+  };
+  window.syncSoundUi = showSound;   // 일시정지 메뉴·N 키로 바꿨을 때도 맞춰 줌
+  // 볼륨 막대: 배경음악·효과음 따로. 0이면 꺼짐
+  for (const k of ['music', 'sfx']) {
+    const el = $(k + '-vol');
+    el.addEventListener('input', () => { audioReady(); audioSet[k + 'Vol'] = el.value / 100; audioSet[k] = el.value > 0; saveAudio(); showSound(); });
+    el.addEventListener('change', () => { el.blur(); if (k === 'sfx') sfx('select'); });
+  }
   soundBtn.addEventListener('click', () => { audioReady(); toggleSound(); showSound(); soundBtn.blur(); });
   addEventListener('keydown', e => { if (e.code === 'KeyN') setTimeout(showSound); });
   showSound();

@@ -349,8 +349,9 @@ function damageEnemy(e, dir, push) {
   burst(ex, ey, '#fff3b0', 10, 220);
   if (e.hp <= 0) {
     e.info.dead = true;                                    // 한 번 쓰러뜨린 적은 다시 나오지 않음
+    if (roomFx() === 'gold') e.info.gold = true;           // 황금 금고: 점수 2배
     burst(ex, ey, e.T.color, 22, 260); burst(ex, ey, '#ff4d4d', 8, 160);
-    floatText(ex, e.y - 6, '+100', '#f5d90a');
+    floatText(ex, e.y - 6, roomFx() === 'gold' ? '+200' : '+100', '#f5d90a');
     addShake(e.T.heavy ? 10 : 5);
     maybeDrop(ex, ey);
   }

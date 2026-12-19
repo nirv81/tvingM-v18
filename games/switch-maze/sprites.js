@@ -38,7 +38,7 @@ for (let i = 1; i <= 30; i++) {
 // 디자인 시트에 없던 칸(가시·부서지는 발판·깜빡이는 블록·잠긴 문·더블 점프 문·움직이는 발판): FJ 타일 시트를 참고해 SpriteCook으로 만듦
 // 아이템 그림: FJ 아이템 디자인 시트(designs/items.png)에서 잘라냄. 대시 모듈·더블 점프 부츠·50%/100% 회복·에너지 블래스터
 SPR.item = {}; SPR.door = {}; SPR.sw = {};
-// 색깔 문·레버 스위치: FJ 시트(designs/doors_switches.png)의 01 RED·11 GREEN·18 COBALT
-for (const c of ['red', 'green', 'blue']) { SPR.door[c] = loadImg(`assets/doors/door_${c}.png`); SPR.sw[c] = loadImg(`assets/doors/switch_${c}.png`); }
+// 색깔 문·스위치: FJ 시트(designs/doors_switches.png)에서 10색 (빨강01·파랑18·초록11·노랑07·주황04·보라21·분홍25·하양30·구리29·하늘14)
+for (const c of SWITCH_COLORS) { SPR.door[c] = loadImg(`assets/doors/door_${c}.png`); SPR.sw[c] = loadImg(`assets/doors/switch_${c}.png`); }
 for (const k of ['dash', 'djump', 'half', 'full', 'gun']) SPR.item[k] = loadImg(`assets/items/${k}.png`);
 for (const k of ['spike', 'crumble', 'lock', 'gate', 'blink', 'blink2', 'mplat']) SPR.misc[k] = loadImg(`assets/misc/${k}.png`);
