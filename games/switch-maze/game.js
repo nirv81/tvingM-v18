@@ -1,6 +1,6 @@
 // 메카 래버린스 (옛 이름: 스위치 미로) – HTML canvas, 외부 라이브러리 없음
 // 옆에서 보는 화면(횡스크롤)에서 점프로 방과 방 사이를 오가요.
-const VERSION = '1.2.0';   // 업데이트할 때마다 올림 (CHANGELOG.md)
+const VERSION = '1.3.0';   // 업데이트할 때마다 올림 (CHANGELOG.md)
 const TS = 40;              // 타일 크기(px)
 const COLS = 16, ROWS = 10; // 방 하나의 타일 수
 const HUD = 48;             // 위쪽 정보 표시줄 높이
@@ -83,6 +83,8 @@ const VOL_ROWS = { 1: 'music', 2: 'sfx' };   // 일시정지 메뉴의 볼륨 �
 let menuSel = 0;     // 단계 선택 화면에서 고른 단계 (키보드 ←→·조이패드)
 let result = null;   // 클리어 결과
 let level, roomId, tiles, ftiles, player, switchesOn, hasDoubleJump, visited, message, msgTimer;
+let swordLv = 0, gunLv = 0;   // v1.3.0: 검 강화 수(0~3), 먹은 총 수(0~2)
+const swordDmg = () => 1 + 0.1 * swordLv, gunDmg = () => gunLv >= 2 ? 1.3 : 1;
 let inventory, hasDash, hasGun, pshots, gunCd, parts, texts, shake, freeze, fade, roomT, plats, crumbles, hinted, dyingT, bgCache, ambient;
 const keys = {};
 let jumpPressed = false, jumpReleased = false, attackPressed = false, shootPressed = false, dashPressed = false;
@@ -107,7 +109,7 @@ function startLevel(i) {
   switchesOn = {};
   hasDoubleJump = false;
   inventory = { half: 0, full: 0 };
-  hasGun = false; gunCd = 0; hasDash = false;
+  hasGun = false; gunCd = 0; hasDash = false; swordLv = 0; gunLv = 0; level.got = {};
   level.time = 0;
   result = null;
   visited = new Set();
@@ -518,10 +520,15 @@ function update(dt) {
       burst(OBJ.x, OBJ.y, '#bff4ff', 26, 240); sfx('item');
       say('대시를 얻었어요! Shift 또는 L 키(조이패드 RT)로 빠르게 돌진해요. 대시 중엔 무적!', 3);
     }
-    if (level.gunRoom === roomId && !hasGun) {
-      hasGun = true;
+    if (level.gunRooms.includes(roomId) && !level.got[roomId]) {
+      level.got[roomId] = true; gunLv++; hasGun = true;
       burst(OBJ.x, OBJ.y, '#7ce0f0', 26, 240); sfx('item');
-      say('총을 얻었어요! K 또는 C 키로 바라보는 쪽에 쏴요.', 3);
+      say(gunLv >= 2 ? '총 강화! 총 대미지가 30% 높아졌어요.' : '총을 얻었어요! K 또는 C 키로 바라보는 쪽에 쏴요.', 3);
+    }
+    if (level.swordRooms.includes(roomId) && !level.got[roomId]) {
+      level.got[roomId] = true; swordLv++;
+      burst(OBJ.x, OBJ.y, '#ffd27a', 26, 240); sfx('item');
+      say(`검 강화 ${swordLv}단계! 검 대미지 +${swordLv * 10}%`, 3);
     }
     if (roomId === level.goal) {
       const kills = killCount(), killPts = killPoints(), bonus = level.bonus || 0;   // 처치 점수 = 체력 1당 50점, 보물 상자 +500
@@ -869,10 +876,18 @@ function drawRoom(dt = 0) {
     ctx.beginPath(); ctx.moveTo(OBJ.x, by - 16); ctx.lineTo(OBJ.x + 14, by); ctx.lineTo(OBJ.x, by + 16); ctx.lineTo(OBJ.x - 14, by); ctx.fill(); }
   }
   // 총 아이템
-  if (level.gunRoom === roomId && !hasGun) {
+  if (level.gunRooms.includes(roomId) && !level.got[roomId]) {
     const by = OBJ.y + Math.sin(roomT * 3) * 4;
     ctx.fillStyle = 'rgba(124,224,240,.22)'; ctx.beginPath(); ctx.arc(OBJ.x, by, 22, 0, Math.PI * 2); ctx.fill();
     drawGunIcon(OBJ.x, by, 1.4);
+    if (gunLv >= 1) text('+30%', OBJ.x, by - 30, 11, '#7ce0f0', 'center');
+  }
+  // 검 강화 아이템
+  if (level.swordRooms.includes(roomId) && !level.got[roomId]) {
+    const by = OBJ.y + Math.sin(roomT * 3) * 4;
+    ctx.fillStyle = 'rgba(255,210,122,.25)'; ctx.beginPath(); ctx.arc(OBJ.x, by, 22, 0, Math.PI * 2); ctx.fill();
+    drawSwordIcon(OBJ.x, by, 1.4);
+    text('+10%', OBJ.x, by - 30, 11, '#ffd27a', 'center');
   }
   // 대시 아이템 (날개 달린 부츠)
   if (level.dashRoom === roomId && !hasDash) {
@@ -913,6 +928,15 @@ function drawDashIcon(x, y, k = 1) {
   ctx.fillStyle = '#f2b84b'; ctx.fillRect(-6, 4, 14, 2);
   ctx.fillStyle = '#7ce0f0'; ctx.beginPath(); ctx.moveTo(2, -6); ctx.lineTo(11, -10); ctx.lineTo(8, -3); ctx.lineTo(12, -2); ctx.lineTo(2, 0); ctx.fill(); // 날개
   ctx.fillStyle = 'rgba(191,244,255,.7)'; ctx.fillRect(-14, -4, 6, 2); ctx.fillRect(-12, 1, 5, 2);   // 속도선
+  ctx.restore();
+}
+function drawSwordIcon(x, y, k = 1) {
+  ctx.save(); ctx.translate(x, y); ctx.scale(k, k); ctx.rotate(-Math.PI / 4);
+  ctx.fillStyle = '#e8eef5'; ctx.beginPath(); ctx.moveTo(-2.5, 4); ctx.lineTo(-2.5, -11); ctx.lineTo(0, -15); ctx.lineTo(2.5, -11); ctx.lineTo(2.5, 4); ctx.fill();   // 칼날
+  ctx.fillStyle = '#9fb3c8'; ctx.fillRect(-0.6, -11, 1.2, 14);
+  ctx.fillStyle = '#ffd27a'; ctx.fillRect(-7, 4, 14, 3);      // 코등이
+  ctx.fillStyle = '#7a4b2a'; ctx.fillRect(-2, 7, 4, 7);       // 손잡이
+  ctx.fillStyle = '#ffd27a'; ctx.fillRect(-2.5, 13, 5, 2.5);
   ctx.restore();
 }
 function drawGunIcon(x, y, k = 1) {
@@ -1010,15 +1034,18 @@ function drawHud() {
   x = 254;
   const abil = [];
   if (level.doubleJumpItem) abil.push(['jump', hasDoubleJump, '↑↑']);
-  if (level.gunRoom) abil.push(['gun', hasGun, 'K']);
+  if (level.gunRoom) abil.push(['gun', hasGun, 'K', gunLv >= 2 ? '+' : null]);
+  abil.push(['sword', swordLv > 0, 'J', swordLv ? '+' + swordLv * 10 : null]);
   if (level.dashRoom) abil.push(['dash', hasDash, '⇧']);
-  for (const [k, own, key] of abil) {
+  for (const [k, own, key, up] of abil) {
     slot(x, 5, 38, own, key);
     ctx.globalAlpha = own ? 1 : 0.25;
     if (k === 'jump' && !drawItemImg('djump', x + 19, 25, 30)) { ctx.fillStyle = COLORS.jump; ctx.beginPath(); ctx.moveTo(x + 19, 12); ctx.lineTo(x + 29, 25); ctx.lineTo(x + 19, 38); ctx.lineTo(x + 9, 25); ctx.fill(); ctx.fillStyle = '#fff'; ctx.fillRect(x + 17, 18, 4, 9); }
     if (k === 'gun') drawGunIcon(x + 20, 26, 1);
     if (k === 'dash') drawDashIcon(x + 21, 27, 1);
+    if (k === 'sword') drawSwordIcon(x + 20, 25, 1);
     ctx.globalAlpha = 1;
+    if (up) text(up, x + 36, 33, 10, '#ffd27a', 'right');
     x += 41;
   }
   // 단계·바이옴 이름, 스위치
@@ -1036,7 +1063,7 @@ function drawHud() {
     if (on) { ctx.fillStyle = 'rgba(255,255,255,.7)'; ctx.fillRect(sx + 5, 31, 2, 2); }
     sx += step;
   }
-  text('M 지도', sx + 4, 34, 11, '#6b7aa0', 'left', false, false);
+  if (sx + 44 < W - 68) text('M 지도', sx + 4, 34, 11, '#6b7aa0', 'left', false, false);   // 자리가 모자라면(스위치 많을 때) 생략
   // 미니맵: 가본 방 + 한 번 가본 방의 스위치(색 칸)와 잠긴 문(색 막대)
   const cell = Math.floor(44 / level.mapH), s = cell - 1;
   const ox = W - 8 - level.mapW * cell, oy = (HUD - level.mapH * cell) / 2;
@@ -1133,7 +1160,8 @@ function drawMap() {
     for (const color in level.switches) if (level.switches[color] === id) icon.push(['●', COLORS[color]]);
     if (level.doubleJumpItem === id && !hasDoubleJump) icon.push(['◆', COLORS.jump]);
     if (level.goal === id) icon.push(['★', COLORS.yellow]);
-    if (level.gunRoom === id && !hasGun) icon.push(['┏', '#7ce0f0']);
+    if (level.gunRooms.includes(id) && !level.got[id]) icon.push(['┏', '#7ce0f0']);
+    if (level.swordRooms.includes(id) && !level.got[id]) icon.push(['†', '#ffd27a']);
     if (level.dashRoom === id && !hasDash) icon.push(['»', '#bff4ff']);
     if (level.potions[id] && !level.potions[id].taken) icon.push(['+', POTION[level.potions[id].kind].color]);
     if (isHard(id)) icon.push(['▲', '#c9cbd6']);
@@ -1146,6 +1174,22 @@ function drawMap() {
 
 
 // ---------- 첫 화면: 제목 + 단계 고르기 ----------
+// v1.3.0 (FJ): 첫 화면의 게임 종료 버튼 (Esc·조이패드 Menu도)
+const quitBtn = { x: W - 116, y: 10, w: 104, h: 30 };
+let quitT = 0;
+function quitGame() {
+  state = 'quit'; quitT = 0; music(null); sfx('select');
+  for (const k in keys) keys[k] = false;
+  try { if (document.fullscreenElement) document.exitFullscreen(); } catch (e) {}
+  try { window.close(); } catch (e) {}   // 설치한 앱·스크립트로 연 창이면 바로 닫힘. 닫히지 않으면 종료 화면을 보여 줌
+}
+function drawQuit() {
+  quitT += 1 / 60;
+  ctx.fillStyle = '#05060d'; ctx.fillRect(0, 0, W, H);
+  goldText('게임을 종료했어요', W / 2, H / 2 - 24, 28);
+  text('이 창(탭)을 닫으면 끝나요. 고마워요!', W / 2, H / 2 + 14, 14, '#c9d3ea', 'center', false);
+  text('다시 하려면 화면을 누르거나 Enter', W / 2, H / 2 + 44, 12, '#7c8ab0', 'center', false);
+}
 const buttons = LEVEL_CONFIG.map((cfg, i) => ({ x: 236 + i * 100, y: 196, w: 94, h: 112, i }));
 const MENU_BIOMES = [1, 20, 14, 10, 21, 28, 22, 16, 23, 0];   // 첫 화면 배경으로 천천히 바뀌는 바이옴
 function drawMenu() {
@@ -1193,6 +1237,8 @@ function drawMenu() {
   text('조이패드: A 점프 · X 검 · B 총 · RT 대시 · LB/RB 회복 · Y 지도 · Menu 일시정지', W / 2, 412, 11, '#c9d3ea', 'center', false);
   text(`N 소리 ${audioSet.music || audioSet.sfx ? '켜짐 🔊' : '꺼짐 🔇'}`, W / 2, 430, 11, '#7c8ab0', 'center', false);
   text('v' + VERSION, W - 18, 430, 10, '#5d6a90', 'right', false);
+  panel(quitBtn.x, quitBtn.y, quitBtn.w, quitBtn.h, { r: 8, corners: false, border: '#a5525a', top: 'rgba(90,30,40,.9)', bottom: 'rgba(50,16,24,.92)' });
+  text('⏻ 게임 종료', quitBtn.x + quitBtn.w / 2, quitBtn.y + 15, 13, '#ffd5d8', 'center');
 }
 
 // ---------- 클리어 화면: 점수가 차례로 올라감 ----------
@@ -1253,6 +1299,8 @@ function keyDown(code) {
   if (state === 'menu' && ['Digit1', 'Digit2', 'Digit3', 'Digit4'].includes(code)) startLevel(+code.slice(5) - 1);
   else if (state === 'menu' && first && (code === 'ArrowLeft' || code === 'ArrowRight')) { menuSel = (menuSel + (code === 'ArrowLeft' ? LEVEL_CONFIG.length - 1 : 1)) % LEVEL_CONFIG.length; sfx('move'); }
   else if (state === 'menu' && first && code === 'Enter') startLevel(menuSel);
+  else if (state === 'menu' && first && code === 'Escape') quitGame();
+  else if (state === 'quit' && first && code === 'Enter') state = 'menu';
   else if ((state === 'clear' || state === 'over') && code === 'Enter') state = 'menu';
   else if (state === 'clear' && code === 'KeyL') window.openRanking?.(level.index);
   else if ((state === 'over' || state === 'clear') && code === 'KeyR') startLevel(level.index);
@@ -1301,7 +1349,7 @@ let padDirs = new Set(), padBtn = {}, padSeen = false;   // padBtn[버튼 번호
 function padCode(i) {
   const ended = state === 'clear' || state === 'over';
   switch (i) {
-    case 0: return state === 'menu' || state === 'pause' ? 'Enter' : ended ? 'KeyR' : 'Space';   // A
+    case 0: return state === 'menu' || state === 'pause' || state === 'quit' ? 'Enter' : ended ? 'KeyR' : 'Space';   // A
     case 2: return 'KeyJ';                                                   // X
     case 1: return 'KeyK';                                                   // B
     case 4: return 'KeyQ';                                                   // LB
@@ -1345,7 +1393,9 @@ addEventListener('blur', () => { for (const k in keys) keys[k] = false; });
 canvas.addEventListener('click', e => {
   const rect = canvas.getBoundingClientRect();
   const mx = (e.clientX - rect.left) * W / rect.width, my = (e.clientY - rect.top) * H / rect.height;
+  if (state === 'quit') { state = 'menu'; return; }
   if (state === 'menu') {
+    if (mx >= quitBtn.x && mx < quitBtn.x + quitBtn.w && my >= quitBtn.y && my < quitBtn.y + quitBtn.h) { quitGame(); return; }
     for (const b of buttons) if (mx >= b.x && mx < b.x + b.w && my >= b.y && my < b.y + b.h) startLevel(b.i);
   } else if (state === 'pause') {
     for (const b of pauseBtns) if (mx >= b.x && mx < b.x + b.w && my >= b.y && my < b.y + b.h) { pauseSel = b.i; choosePause(b.i, VOL_ROWS[b.i] ? (mx < b.x + 44 ? -1 : mx > b.x + b.w - 44 ? 1 : 0) : 0); }
@@ -1364,6 +1414,7 @@ function frame(dt) {
   else if (state === 'map') drawMap();
   else if (state === 'pause') drawPause();
   else if (state === 'clear') drawClear();
+  else if (state === 'quit') drawQuit();
   else drawOver();
 }
 function loop(now) {

@@ -29,7 +29,7 @@ const BIOME_FX = {
   25: { id: 'flicker', easy: true, hard: true },
   18: { id: 'slowmo',  easy: true },
   14: { id: 'quantum', hard: true },
-  29: { id: 'gold',    easy: true, enemies: true },   // 적이 있는 방에만 (적 2~3마리로 맞춤)
+  29: { id: 'gold',    easy: true, enemies: true, hard: true },   // 적이 있는 방에만 (적 2~3마리로 맞춤)
   // v1.1.0 (FJ 요청: 나머지 15개 바이옴도)
   0:  { id: 'vines',   boost: true, hard: true },     // 벽 점프로 높이 올라갈 수 있음
   1:  { id: 'spores',  easy: true, start: true },
@@ -51,6 +51,7 @@ const HARD_RATIO = 0.2;     // 플랫포밍이 까다로운 방의 비율
 const ENEMY_RATIO = 0.3;    // 적이 나오는 방의 비율
 // 적 30종 (FJ 디자인 시트 번호, 움직임은 enemies.js)
 const ENEMY_KINDS = Array.from({ length: 30 }, (_, i) => 'e' + String(i + 1).padStart(2, '0'));
+const FLY_KINDS = ['e04', 'e01', 'e11', 'e07', 'e17', 'e27', 'e21', 'e20', 'e30'];   // 날아다니는 적 (가시 방용)
 const BIOME_COUNT = 30;      // 바이옴 종류 수 (모양은 game.js의 BIOMES)
 const POTION_ROOM_RATIO = 0.1; // 체력 회복 아이템이 놓인 방의 비율
 // 까다로운 방 모양 4가지: 고정 발판 / 움직이는 발판 / 무너지는 발판 / 깜빡이는 발판
@@ -146,7 +147,8 @@ function tryGenerate(cfg, rnd) {
   if (hardCandidates.length < hardCount) return null;
   const hardRooms = hardCandidates.slice(0, hardCount);
 
-  // 6) 적이 나오는 방을 전체의 약 30%로 (시작 방·가시 방 제외). 방마다 적 1~2마리(3단계는 최대 3)
+  // 6) v1.3.0 (FJ): 모든 방에 적 1마리 이상. 그중 약 30%는 1~2마리(3·4단계는 최대 3)
+  //    시작 방은 1마리를 주인공에게서 먼 오른쪽에, 가시 방은 바닥이 가시라 날아다니는 적 1마리
   const enemyCount = Math.max(1, Math.round(cfg.rooms * ENEMY_RATIO));
   const enemyCandidates = shuffle(Object.keys(rooms).filter(id => id !== path[0] && !hardRooms.includes(id)));
   if (enemyCandidates.length < enemyCount) return null;
@@ -158,6 +160,12 @@ function tryGenerate(cfg, rnd) {
     const n = 1 + Math.floor(rnd() * maxPer);
     for (let k = 0; k < n; k++) enemies[id].push({ kind: pick(ENEMY_KINDS), col: cols[k] });
   }
+  for (const id of Object.keys(rooms)) {
+    if (enemies[id]) continue;
+    if (hardRooms.includes(id)) enemies[id] = [{ kind: pick(FLY_KINDS), col: pick([5, 6, 9, 10]) }];
+    else if (id === path[0]) enemies[id] = [{ kind: pick(ENEMY_KINDS), col: 11 }];
+    else enemies[id] = [{ kind: pick(ENEMY_KINDS), col: pick([4, 5, 6, 9, 10, 11]) }];
+  }
 
   // 총 아이템: 문을 하나도 열지 않고 갈 수 있는 방 중 하나(시작·도착·열쇠 방·가시 방 제외)에 놓음
   const gunCands = [...reach([])].filter(id => !used.has(id) && !hardRooms.includes(id));
@@ -167,6 +175,12 @@ function tryGenerate(cfg, rnd) {
   const dashCands = gunCands.filter(id => id !== gunRoom);
   const dashRoom = pick(dashCands.filter(id => !path.includes(id))) || pick(dashCands) || null;
   if (!dashRoom) return null;
+  // v1.3.0 (FJ): 두 번째 총(먹으면 총 대미지 +30%)과 검 강화 3개(하나마다 검 대미지 +10%)
+  //    스위치·아이템·도착·가시 방이 아닌 방에 하나씩 (같은 자리에 겹치지 않게)
+  used.add(gunRoom); used.add(dashRoom);
+  const extraCands = shuffle(Object.keys(rooms).filter(id => !used.has(id) && !hardRooms.includes(id)));
+  //    방이 모자라면(1단계 10개 방) 들어갈 만큼만: 두 번째 총 → 검 순서
+  const gunRooms = [gunRoom, ...extraCands.slice(0, 1)], swordRooms = extraCands.slice(1, 4);
 
   // 7) 까다로운 방 모양, 보통 방의 공중 발판 모양(0 = 없음), 회복 아이템 방 10%
   const hardType = {};
@@ -207,7 +221,7 @@ function tryGenerate(cfg, rnd) {
     links: edges.map(e => e.lock ? [e.a, e.b, e.lock] : [e.a, e.b]),
     switches,
     doubleJumpItem: item,
-    gunRoom, dashRoom,
+    gunRoom, dashRoom, gunRooms, swordRooms,
     start: path[0],
     goal,
   };

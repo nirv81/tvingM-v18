@@ -45,6 +45,8 @@ const ENEMY_TYPES = {
   e24: { name: '증기거인', v: 'steam', ai: 'golem', speed: 26, hp: 17, w: 50, h: 41, color: '#726045', heavy: true },
   e29: { name: '타이탄워커', v: 'titan', ai: 'golem', speed: 24, hp: 20, w: 62, h: 45, color: '#545a69', heavy: true },
 };
+// v1.3.0 (FJ): 적 체력 30% 줄임 (최소 1). 처치 점수는 예전 체력 기준 그대로 (체력 1당 50점) – 랭킹 기록과 비교가 맞게
+for (const T of Object.values(ENEMY_TYPES)) { T.pts = T.hp * 50; T.hp = Math.max(1, Math.round(T.hp * 0.7)); }
 
 let enemies = [], bullets = [];
 
@@ -80,7 +82,7 @@ function makeEnemy(info, i) {
   return e;
 }
 // 처치 점수: 체력 1당 50점 (FJ 요청: 체력이 높은 적일수록 높게)
-const enemyPoints = kind => ENEMY_TYPES[kind].hp * 50;
+const enemyPoints = kind => ENEMY_TYPES[kind].pts;
 
 // 방에 들어온 직후 주인공 바로 옆에 적이 있으면 피할 수 없으니, 그런 적은 주인공에게서 멀리 옮겨 둠
 const SAFE_DIST = 200;
@@ -375,7 +377,7 @@ function swordHit(box, down) {
     if (e.ghost || e.exiting) continue;                      // 사라진 망령봇·문 밖으로 날아가는 적은 안 맞음
     if (down && e.T.spiky) { clank = true; sfx('clank'); e.hurt = 0.2; continue; } // 톱날 위는 포고 불가
     if (shieldBlocks(e, player.x + player.w / 2, down)) { clank = true; sfx('clank'); e.hurt = 0.2; e.flash = 0.06; continue; } // 방패병: 앞은 막힘
-    damageEnemy(e, player.facing, down ? 0 : 320);
+    damageEnemy(e, player.facing, down ? 0 : 320, swordDmg());
     hit++;
     if (down) bounce = true;
   }
@@ -387,9 +389,9 @@ function swordHit(box, down) {
   return { hit, bounce };
 }
 
-// 적에게 피해 1 + 경직 + 밀려남 (검·총 공통)
-function damageEnemy(e, dir, push) {
-  e.hp--; e.hurt = 0.28; e.flash = 0.12; enemySfx(e, e.hp <= 0 ? 'die' : 'hit', e.hp <= 0 ? 'kill' : 'hit');
+// 적에게 피해(기본 1, 검·총 강화로 커짐) + 경직 + 밀려남 (검·총 공통)
+function damageEnemy(e, dir, push, dmg = 1) {
+  e.hp = Math.round((e.hp - dmg) * 1000) / 1000; e.hurt = 0.28; e.flash = 0.12; enemySfx(e, e.hp <= 0 ? 'die' : 'hit', e.hp <= 0 ? 'kill' : 'hit');
   e.stun = e.T.heavy ? 0.18 : 0.4;                 // 경직: 거대골렘봇은 짧게
   e.kbx = e.T.heavy ? 0 : dir * push;
   if (e.state === 'charge' || e.state === 'windup') e.state = 'stun', e.t = 0;
@@ -411,7 +413,7 @@ function shotHit(s) {
   for (const e of enemies) {
     if (e.ghost || e.exiting || !overlap(s, e)) continue;
     if (shieldBlocks(e, s.x + s.w / 2, false)) { sfx('clank'); burst(s.x + 6, s.y, '#cfd8dc', 5, 120); return true; }
-    damageEnemy(e, Math.sign(s.vx), 200);
+    damageEnemy(e, Math.sign(s.vx), 200, gunDmg());
     enemies = enemies.filter(o => o.hp > 0);
     return true;
   }
