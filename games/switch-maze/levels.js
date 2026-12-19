@@ -8,9 +8,9 @@ const LEVEL_CONFIG = [
 ];
 const HARD_RATIO = 0.2;     // 플랫포밍이 까다로운 방의 비율
 const ENEMY_RATIO = 0.3;    // 적이 나오는 방의 비율
-// 적 10종 (움직임은 enemies.js)
-const ENEMY_KINDS = ['crawler', 'buzzer', 'saw', 'hopper', 'sniper', 'bomber', 'ram', 'phantom', 'turret', 'golem'];
-const BIOME_COUNT = 20;      // 바이옴 종류 수 (모양은 game.js의 BIOMES)
+// 적 30종 (FJ 디자인 시트 번호, 움직임은 enemies.js)
+const ENEMY_KINDS = Array.from({ length: 30 }, (_, i) => 'e' + String(i + 1).padStart(2, '0'));
+const BIOME_COUNT = 30;      // 바이옴 종류 수 (모양은 game.js의 BIOMES)
 const POTION_ROOM_RATIO = 0.1; // 체력 회복 아이템이 놓인 방의 비율
 // 까다로운 방 모양 4가지: 고정 발판 / 움직이는 발판 / 무너지는 발판 / 깜빡이는 발판
 const HARD_TYPES = ['stones', 'moving', 'crumble', 'blink'];
@@ -132,7 +132,7 @@ function tryGenerate(cfg, rnd) {
   const typeOrder = shuffle([...HARD_TYPES]);   // 4가지가 고르게 나오도록 섞어서 돌아가며
   hardRooms.forEach((id, i) => { hardType[id] = typeOrder[i % typeOrder.length]; });
   const deco = {};
-  const biome = {};   // 방마다 20가지 바이옴(분위기) 중 하나를 랜덤으로
+  const biome = {};   // 방마다 30가지 바이옴(분위기) 중 하나를 랜덤으로
   for (const id of Object.keys(rooms)) { deco[id] = Math.floor(rnd() * 5); biome[id] = Math.floor(rnd() * BIOME_COUNT); }
   const potions = {};
   const potionCount = Math.max(1, Math.round(cfg.rooms * POTION_ROOM_RATIO));

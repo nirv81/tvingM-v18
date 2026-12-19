@@ -1,0 +1,180 @@
+// 효과음 + 배경음악: 모두 브라우저(Web Audio)에서 직접 합성해서 따로 받을 파일이 없음.
+// sfx('jump') 처럼 부르고, music('stage') 로 배경음악을 바꿈. N 키 = 소리 켜기/끄기.
+const AUDIO_KEY = 'switchMaze.audio';
+const audioSet = Object.assign({ music: true, sfx: true }, JSON.parse(localStorage.getItem(AUDIO_KEY) || '{}'));
+let actx = null, master, sfxBus, musicBus, noiseBuf, pulseWave;
+let curTrack = null, wantTrack = null, seq = null;
+
+function audioReady() {
+  if (actx) { if (actx.state === 'suspended') actx.resume(); return true; }
+  const AC = window.AudioContext || window.webkitAudioContext;
+  if (!AC) return false;
+  actx = new AC();
+  master = actx.createGain(); master.gain.value = 0.55;
+  const comp = actx.createDynamicsCompressor(); comp.threshold.value = -14; comp.ratio.value = 4;
+  master.connect(comp); comp.connect(actx.destination);
+  sfxBus = actx.createGain(); sfxBus.gain.value = audioSet.sfx ? 1 : 0; sfxBus.connect(master);
+  musicBus = actx.createGain(); musicBus.gain.value = audioSet.music ? 0.42 : 0; musicBus.connect(master);
+  noiseBuf = actx.createBuffer(1, actx.sampleRate, actx.sampleRate);
+  const d = noiseBuf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+  // 25% 펄스파 (옛날 게임기 소리)
+  const n = 32, re = new Float32Array(n), im = new Float32Array(n);
+  for (let k = 1; k < n; k++) im[k] = (2 / (k * Math.PI)) * Math.sin(k * Math.PI * 0.25);
+  pulseWave = actx.createPeriodicWave(re, im);
+  if (wantTrack) { const t = wantTrack; wantTrack = null; music(t); }
+  return true;
+}
+// 브라우저는 사용자가 키·클릭을 한 뒤에만 소리를 낼 수 있음
+for (const ev of ['keydown', 'pointerdown', 'touchstart']) addEventListener(ev, () => audioReady(), { passive: true });
+
+function saveAudio() {
+  localStorage.setItem(AUDIO_KEY, JSON.stringify(audioSet));
+  if (!actx) return;
+  sfxBus.gain.setTargetAtTime(audioSet.sfx ? 1 : 0, actx.currentTime, 0.02);
+  musicBus.gain.setTargetAtTime(audioSet.music ? 0.42 : 0, actx.currentTime, 0.05);
+}
+function toggleSound() {
+  const on = !(audioSet.music || audioSet.sfx);
+  audioSet.music = audioSet.sfx = on; saveAudio();
+  return on;
+}
+
+// ---------- 소리 재료 ----------
+function tone(type, f0, f1, dur, vol, at = 0, bus = sfxBus) {
+  const t = actx.currentTime + at, o = actx.createOscillator(), g = actx.createGain();
+  if (type === 'pulse') o.setPeriodicWave(pulseWave); else o.type = type;
+  o.frequency.setValueAtTime(f0, t);
+  if (f1 !== f0) o.frequency.exponentialRampToValueAtTime(Math.max(20, f1), t + dur);
+  g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + 0.006);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  o.connect(g); g.connect(bus); o.start(t); o.stop(t + dur + 0.02);
+}
+function noise(dur, vol, fType, f0, f1 = f0, at = 0, bus = sfxBus, q = 1) {
+  const t = actx.currentTime + at, s = actx.createBufferSource(), f = actx.createBiquadFilter(), g = actx.createGain();
+  s.buffer = noiseBuf; f.type = fType; f.Q.value = q;
+  f.frequency.setValueAtTime(f0, t); if (f1 !== f0) f.frequency.exponentialRampToValueAtTime(f1, t + dur);
+  g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  s.connect(f); f.connect(g); g.connect(bus); s.start(t, Math.random() * 0.5); s.stop(t + dur + 0.02);
+}
+const NOTE = n => { // 'A4', 'C#5' → 주파수
+  const m = /^([A-G])(#|b)?(\d)$/.exec(n); if (!m) return 0;
+  const k = { C: -9, D: -7, E: -5, F: -4, G: -2, A: 0, B: 2 }[m[1]] + (m[2] === '#' ? 1 : m[2] === 'b' ? -1 : 0);
+  return 440 * Math.pow(2, (k + (m[3] - 4) * 12) / 12);
+};
+const arp = (notes, step, dur, vol, type = 'pulse') => notes.forEach((n, i) => tone(type, NOTE(n), NOTE(n), dur, vol, i * step));
+
+// ---------- 효과음 ----------
+const SFX = {
+  jump:    () => tone('pulse', 300, 620, 0.12, 0.16),
+  djump:   () => { tone('pulse', 420, 900, 0.14, 0.15); tone('sine', 900, 1400, 0.1, 0.08, 0.04); },
+  slash:   () => { noise(0.11, 0.35, 'bandpass', 5000, 1500, 0, sfxBus, 2); tone('triangle', 700, 200, 0.08, 0.08); },
+  hit:     () => { tone('square', 220, 70, 0.1, 0.2); noise(0.08, 0.4, 'lowpass', 3000, 400); },
+  kill:    () => { noise(0.35, 0.5, 'lowpass', 2500, 120); tone('square', 300, 40, 0.3, 0.16); tone('pulse', 880, 1320, 0.08, 0.08, 0.12); },
+  clank:   () => { tone('square', 1600, 1500, 0.06, 0.1); tone('square', 2400, 2300, 0.05, 0.06, 0.01); },
+  shoot:   () => { tone('pulse', 1400, 380, 0.11, 0.12); noise(0.05, 0.12, 'highpass', 4000); },
+  dash:    () => { noise(0.2, 0.3, 'bandpass', 900, 3500, 0, sfxBus, 1.5); tone('sine', 200, 500, 0.15, 0.08); },
+  hurt:    () => { tone('square', 520, 120, 0.25, 0.2); noise(0.15, 0.25, 'lowpass', 2000, 300); },
+  land:    () => noise(0.05, 0.12, 'lowpass', 600, 200),
+  switch:  () => { tone('square', 200, 200, 0.05, 0.15); arp(['C5', 'E5', 'G5', 'C6'], 0.06, 0.12, 0.1); },
+  door:    () => { noise(0.4, 0.3, 'lowpass', 300, 1200); tone('triangle', 110, 220, 0.35, 0.12); },
+  item:    () => arp(['G4', 'C5', 'E5', 'G5', 'C6', 'E6'], 0.055, 0.14, 0.12),
+  potion:  () => arp(['E5', 'A5', 'C#6'], 0.05, 0.12, 0.1, 'triangle'),
+  heal:    () => { arp(['C5', 'E5', 'G5', 'C6'], 0.07, 0.2, 0.09, 'triangle'); tone('sine', 520, 1040, 0.35, 0.06); },
+  eshot:   () => tone('sawtooth', 900, 300, 0.12, 0.06),
+  laser:   () => tone('sawtooth', 1800, 600, 0.18, 0.07),
+  bomb:    () => { noise(0.5, 0.55, 'lowpass', 1500, 60); tone('sine', 120, 30, 0.4, 0.3); },
+  throw:   () => tone('triangle', 300, 600, 0.15, 0.08),
+  slam:    () => { noise(0.6, 0.6, 'lowpass', 800, 40); tone('sine', 80, 25, 0.5, 0.4); },
+  charge:  () => tone('square', 160, 330, 0.3, 0.09),
+  wake:    () => tone('sawtooth', 200, 800, 0.2, 0.06),
+  spike:   () => { tone('square', 700, 100, 0.2, 0.15); noise(0.1, 0.3, 'highpass', 3000); },
+  crumble: () => noise(0.3, 0.2, 'lowpass', 900, 150),
+  locked:  () => { tone('square', 150, 140, 0.08, 0.12); tone('square', 150, 140, 0.08, 0.12, 0.12); },
+  room:    () => noise(0.18, 0.06, 'bandpass', 400, 1600, 0, sfxBus, 0.7),
+  move:    () => tone('pulse', 660, 660, 0.04, 0.08),
+  select:  () => arp(['C5', 'G5'], 0.05, 0.08, 0.1),
+  pause:   () => arp(['G5', 'C5'], 0.06, 0.08, 0.09),
+  die:     () => { noise(0.9, 0.5, 'lowpass', 3000, 80); arp(['E4', 'C4', 'A3', 'F3'], 0.13, 0.22, 0.13, 'square'); },
+  clear:   () => arp(['C5', 'E5', 'G5', 'C6', 'G5', 'C6', 'E6'], 0.09, 0.22, 0.12),
+};
+function sfx(name) {
+  if (!audioSet.sfx || !actx || actx.state !== 'running') return;
+  try { SFX[name]?.(); } catch (e) { /* 소리 오류는 게임을 멈추지 않음 */ }
+}
+
+// ---------- 배경음악 (단순한 음표 악보를 실시간으로 연주) ----------
+// 악보: 한 칸 = 8분음표. '.' = 쉼, '-' = 앞 음 이어서. 마디 사이 '|'는 보기용.
+const TRACKS = {
+  title: { bpm: 96, loop: true, lead: 'pulse', bass: 'triangle', drums: 'soft',
+    lead_: 'E5 - - D5 C5 - G4 - | A4 - C5 - E5 - - - | F5 - - E5 D5 - C5 - | B4 - - - G4 - - - | ' +
+           'E5 - - D5 C5 - G4 - | A4 - C5 - E5 - G5 - | F5 - E5 - D5 - B4 - | C5 - - - - - . . ',
+    bass_: 'C3 . G3 . C3 . G3 . | A2 . E3 . A2 . E3 . | F2 . C3 . F2 . C3 . | G2 . D3 . G2 . B2 . | ' +
+           'C3 . G3 . C3 . G3 . | A2 . E3 . A2 . E3 . | F2 . C3 . G2 . D3 . | C3 . G2 . C3 . . . ' },
+  stage: { bpm: 132, loop: true, lead: 'pulse', bass: 'triangle', drums: 'beat',
+    lead_: 'A4 . C5 E5 D5 C5 B4 C5 | A4 - E4 . A4 B4 C5 . | F4 . A4 C5 B4 A4 G4 A4 | F4 - C5 . A4 . G4 . | ' +
+           'G4 . B4 D5 C5 B4 A4 B4 | G4 - D5 . B4 . G4 . | E4 . G4 B4 A4 G4 F#4 G4 | E5 - - . D5 - B4 . | ' +
+           'A4 . C5 E5 A5 - G5 E5 | F5 - E5 . D5 . C5 . | D5 . F5 A5 G5 F5 E5 D5 | C5 - B4 . A4 . G4 . | ' +
+           'F4 . A4 C5 F5 - E5 C5 | D5 - B4 . G4 . B4 . | E5 . D5 . C5 . B4 . | A4 - - - E4 - G#4 - ',
+    bass_: 'A2 . A3 A2 A2 . A3 A2 | A2 . A3 A2 E2 . E3 E2 | F2 . F3 F2 F2 . F3 F2 | F2 . F3 F2 C3 . C3 C2 | ' +
+           'G2 . G3 G2 G2 . G3 G2 | G2 . G3 G2 D3 . D3 D2 | E2 . E3 E2 E2 . E3 E2 | E2 . E3 E2 E2 . B2 E2 | ' +
+           'A2 . A3 A2 A2 . A3 A2 | F2 . F3 F2 F2 . F3 F2 | D2 . D3 D2 D2 . D3 D2 | E2 . E3 E2 E2 . E3 E2 | ' +
+           'F2 . F3 F2 F2 . F3 F2 | G2 . G3 G2 G2 . G3 G2 | E2 . E3 E2 E2 . E3 E2 | A2 . A3 A2 E2 . E2 G#2 ' },
+  deep: { bpm: 146, loop: true, lead: 'square', bass: 'sawtooth', drums: 'hard',
+    lead_: 'D5 . D5 F5 E5 . D5 C5 | D5 . A4 . . . C5 D5 | Bb4 . Bb4 D5 C5 . Bb4 A4 | G4 . A4 . . . . . | ' +
+           'D5 . D5 F5 E5 . D5 C5 | D5 . A5 . G5 . F5 E5 | F5 . E5 . D5 . C#5 . | D5 - - - . . A4 . ',
+    bass_: 'D2 D2 D3 D2 D2 D2 D3 D2 | D2 D2 D3 D2 C2 C2 C3 C2 | Bb1 Bb1 Bb2 Bb1 Bb1 Bb1 Bb2 Bb1 | A1 A1 A2 A1 A1 A1 C#2 E2 | ' +
+           'D2 D2 D3 D2 D2 D2 D3 D2 | F2 F2 F3 F2 G2 G2 G3 G2 | Bb1 Bb1 Bb2 Bb1 A1 A1 A2 A1 | D2 D2 D3 D2 D2 . A1 . ' },
+};
+const parse = s => s.replace(/\|/g, ' ').trim().split(/\s+/);
+for (const k in TRACKS) { const T = TRACKS[k]; T.L = parse(T.lead_); T.B = parse(T.bass_); T.len = Math.max(T.L.length, T.B.length); }
+
+function holdLen(arr, i) { let n = 1; while (arr[(i + n) % arr.length] === '-' && n < arr.length) n++; return n; }
+function playNote(type, freq, t, dur, vol) {
+  const o = actx.createOscillator(), g = actx.createGain();
+  if (type === 'pulse') o.setPeriodicWave(pulseWave); else o.type = type;
+  o.frequency.setValueAtTime(freq, t);
+  g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + 0.01);
+  g.gain.setValueAtTime(vol, t + Math.max(0.02, dur - 0.05)); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  o.connect(g); g.connect(musicBus); o.start(t); o.stop(t + dur + 0.02);
+}
+function drum(kind, t, vol) {
+  if (kind === 'kick') {
+    const o = actx.createOscillator(), g = actx.createGain();
+    o.frequency.setValueAtTime(150, t); o.frequency.exponentialRampToValueAtTime(40, t + 0.12);
+    g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.15);
+    o.connect(g); g.connect(musicBus); o.start(t); o.stop(t + 0.17);
+  } else {
+    const s = actx.createBufferSource(), f = actx.createBiquadFilter(), g = actx.createGain();
+    s.buffer = noiseBuf; f.type = kind === 'hat' ? 'highpass' : 'bandpass'; f.frequency.value = kind === 'hat' ? 7000 : 1800;
+    const d = kind === 'hat' ? 0.04 : 0.14;
+    g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0001, t + d);
+    s.connect(f); f.connect(g); g.connect(musicBus); s.start(t, Math.random() * 0.5); s.stop(t + d + 0.02);
+  }
+}
+function tick() {
+  if (!seq || !actx) return;
+  const T = TRACKS[seq.name], step = 60 / T.bpm / 2;
+  while (seq.next < actx.currentTime + 0.15) {
+    const i = seq.i % T.len, t = seq.next;
+    const ln = T.L[i % T.L.length], bn = T.B[i % T.B.length];
+    if (ln && ln !== '.' && ln !== '-') playNote(T.lead, NOTE(ln), t, holdLen(T.L, i % T.L.length) * step * 0.95, T.lead === 'square' ? 0.07 : 0.1);
+    if (bn && bn !== '.' && bn !== '-') playNote(T.bass, NOTE(bn), t, holdLen(T.B, i % T.B.length) * step * 0.9, T.bass === 'sawtooth' ? 0.06 : 0.16);
+    const b = i % 8;
+    if (T.drums === 'soft') { if (b === 0) drum('kick', t, 0.25); if (b % 2) drum('hat', t, 0.05); }
+    else {
+      if (b === 0 || b === 4 || (T.drums === 'hard' && b === 5)) drum('kick', t, 0.4);
+      if (b === 2 || b === 6) drum('snare', t, T.drums === 'hard' ? 0.22 : 0.16);
+      drum('hat', t, b % 2 ? 0.05 : 0.08);
+    }
+    seq.next += step; seq.i++;
+  }
+}
+setInterval(tick, 25);
+
+// 배경음악 바꾸기: music('title' | 'stage' | 'deep' | null)
+function music(name) {
+  if (curTrack === name && (seq || !name)) return;
+  if (!actx || actx.state !== 'running') { wantTrack = name; curTrack = null; if (actx) actx.resume().then(() => { if (wantTrack) { const t = wantTrack; wantTrack = null; music(t); } }); return; }
+  curTrack = name;
+  seq = name ? { name, i: 0, next: actx.currentTime + 0.1 } : null;
+}

@@ -3,27 +3,34 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>스위치 미로</title>
-  <meta name="claude:search" content="A side-view metroidvania-style maze game prototype drawn on a canvas. Pick stage 1, 2 or 3, jump between randomly generated rooms, step on colored switches to open matching doors elsewhere, find a double-jump item, cross spike rooms and slash ten kinds of enemies with a sword as a small chibi robot. Scores from clear time and kills are saved per player in a ranking.">
+  <title>메카 래버린스</title>
+  <meta name="claude:search" content="Mecha Labyrinth: a side-view metroidvania-style maze game drawn on a canvas, with pixel-art sprites, 30 enemy robots, 30 room biomes, synthesized sound effects and chiptune music. Pick stage 1, 2 or 3, jump between randomly generated rooms, step on colored switches to open matching doors elsewhere, find a double-jump item, cross spike rooms and slash ten kinds of enemies with a sword as a small chibi robot. Scores from clear time and kills are saved per player in a ranking.">
   <link rel="artifact-thumbnail" href="screenshot.png">
   <style>
-    body { margin: 0; background: #08090f; color: #e6e8f0; font: 15px/1.4 sans-serif; display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 12px; }
-    canvas { width: min(100%, 640px); height: auto; image-rendering: pixelated; }
-    #panel { width: min(100%, 640px); display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-    #panel input { flex: 1 1 140px; height: 42px; }
-    #panel select, #panel input, button { font-size: 16px; padding: 8px 10px; border-radius: 6px; border: 1px solid #3a3f5c; background: #1b1d2a; color: #e6e8f0; min-height: 40px; }
-    button { cursor: pointer; background: #3a3f5c; }
-    button.danger { background: #8a2c30; }
-    button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid #7ce0f0; }
+    body { margin: 0; min-height: 100vh; background: radial-gradient(ellipse at top, #1c2a55 0%, #0a0d1c 60%) fixed; color: #e6e8f0; font: 15px/1.4 "Malgun Gothic", "Apple SD Gothic Neo", "Noto Sans KR", sans-serif; display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 12px; box-sizing: border-box; }
+    canvas { width: min(100%, 640px); height: auto; border-radius: 10px; border: 2px solid #5fa8d8; box-shadow: 0 0 0 4px #14203f, 0 10px 40px rgba(0,0,0,.6), 0 0 30px rgba(95,168,216,.25); }
+    #panel { width: min(100%, 640px); display: flex; flex-wrap: wrap; gap: 8px; align-items: center; background: linear-gradient(#1a2446, #0f1430); border: 1px solid #33456e; border-radius: 10px; padding: 8px 10px; box-sizing: border-box; }
+    #panel label { color: #f7c95c; font-weight: bold; }
+    #panel input { flex: 1 1 140px; height: 42px; box-sizing: border-box; }
+    #panel select, #panel input, button { font: inherit; font-size: 16px; padding: 8px 12px; border-radius: 8px; border: 1px solid #4a6a9a; background: #17203d; color: #e6e8f0; min-height: 40px; }
+    button { cursor: pointer; background: linear-gradient(#3f6fb0, #24467e); border-color: #7cc7ee; font-weight: bold; }
+    button:hover { filter: brightness(1.15); }
+    button.danger { background: linear-gradient(#a2363c, #6e2228); border-color: #e5484d; }
+    button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid #7ce0f0; outline-offset: 2px; }
     #msg { color: #ffb4b4; min-height: 1.4em; width: min(100%, 640px); }
-    #ranking { position: fixed; inset: 0; background: rgba(0,0,0,.8); display: none; align-items: center; justify-content: center; padding: 12px; }
+    #ranking { position: fixed; inset: 0; background: rgba(3,5,14,.82); display: none; align-items: center; justify-content: center; padding: 12px; }
     #ranking.open { display: flex; }
-    #ranking .box { background: #12131c; border: 1px solid #3a3f5c; border-radius: 10px; padding: 16px; width: min(100%, 520px); }
-    #ranking h2 { margin: 0 0 10px; font-size: 22px; }
+    #ranking .box { background: linear-gradient(#1c284e, #0e1226); border: 2px solid #5fa8d8; border-radius: 12px; padding: 18px; width: min(100%, 540px); box-shadow: 0 0 40px rgba(95,168,216,.3); }
+    #ranking h2 { margin: 0 0 12px; font-size: 26px; color: #f7c95c; text-shadow: 0 2px 0 #3a2310; letter-spacing: 1px; }
     #tabs { display: flex; gap: 6px; margin-bottom: 10px; }
-    #tabs button[aria-selected=true] { background: #5b7bb5; }
+    #tabs button { background: #17203d; border-color: #4a6a9a; }
+    #tabs button[aria-selected=true] { background: linear-gradient(#3f6fb0, #24467e); border-color: #bff4ff; }
     table { width: 100%; border-collapse: collapse; }
-    th, td { text-align: left; padding: 6px 4px; border-bottom: 1px solid #262a3d; }
+    th { color: #9fc3e8; font-size: 13px; }
+    th, td { text-align: left; padding: 7px 4px; border-bottom: 1px solid #26345a; }
+    tbody tr:nth-child(1) td:first-child { color: #f7c95c; font-weight: bold; }
+    tbody tr:nth-child(2) td:first-child { color: #d6dde3; font-weight: bold; }
+    tbody tr:nth-child(3) td:first-child { color: #e0913f; font-weight: bold; }
     td.num, th.num { text-align: right; }
     tr.me td { color: #7ce0f0; }
   </style>
@@ -37,6 +44,7 @@
     <input id="new-name" placeholder="새 플레이어 이름" maxlength="12" autocomplete="off">
     <button id="add-btn" type="button">추가</button>
     <button id="rank-btn" type="button">랭킹 보기</button>
+    <button id="sound-btn" type="button" aria-pressed="true">소리 켜짐</button>
   </div>
   <div id="msg"></div>
   <div id="ranking" role="dialog" aria-label="랭킹">
@@ -49,6 +57,8 @@
     </div>
   </div>
   <script src="levels.js"></script>
+  <script src="audio.js"></script>
+  <script src="sprites.js"></script>
   <script src="enemies.js"></script>
   <script src="storage.js"></script>
   <script src="game.js"></script>
