@@ -124,6 +124,7 @@ function updateEnemies(dt) {
     switch (T.ai) {
       case 'crawl':
       case 'roll': {
+        if (!e.alerted && Math.hypot(dx, dy) < 220) { e.alerted = true; enemySfx(e, 'act'); }   // 주인공을 알아챔 (소리만)
         const r = walk(e, dt, e.kbx ? 0 : T.speed);
         if (r.hitX || (onFloor(e) && !groundAhead(e))) e.dir *= -1;
         e.spin = (e.spin || 0) + e.dir * T.speed * dt / 13;
@@ -131,7 +132,7 @@ function updateEnemies(dt) {
       }
       case 'swoop': {
         if (e.state === 'sleep') {
-          if (Math.hypot(dx, dy) < 190 || (Math.abs(dx) < 110 && dy > 0)) { e.state = 'wake'; e.t = 0; sfx('wake'); }
+          if (Math.hypot(dx, dy) < 190 || (Math.abs(dx) < 110 && dy > 0)) { e.state = 'wake'; e.t = 0; enemySfx(e, 'act', 'wake'); }
         } else if (e.state === 'wake') {
           if (e.t > 0.35) { e.state = 'fly'; e.t = 0; }
         } else {
@@ -152,7 +153,7 @@ function updateEnemies(dt) {
           if (e.state === 'idle' && e.t > 0.9) { e.state = 'crouch'; e.t = 0; e.dir = Math.sign(dx) || 1; }
           else if (e.state === 'crouch' && e.t > 0.3) {
             e.state = 'idle'; e.t = 0;
-            e.vy = -(420 + Math.random() * 180); e.vx = e.dir * T.speed;
+            e.vy = -(420 + Math.random() * 180); e.vx = e.dir * T.speed; enemySfx(e, 'act');
           }
         }
         const r = moveBox(e, e.vx * dt + e.kbx * dt, e.vy * dt);
@@ -168,7 +169,7 @@ function updateEnemies(dt) {
         if (e.state === 'idle' && e.t > 1.6) { e.state = 'aim'; e.t = 0; e.aim = { x: pcx, y: pcy }; }
         else if (e.state === 'aim') {
           e.aim.x += (pcx - e.aim.x) * Math.min(1, dt * 2); e.aim.y += (pcy - e.aim.y) * Math.min(1, dt * 2);
-          if (e.t > 0.7) { shoot(e, e.aim.x, e.aim.y, 300); e.state = 'idle'; e.t = 0; sfx('laser'); }
+          if (e.t > 0.7) { shoot(e, e.aim.x, e.aim.y, 300); e.state = 'idle'; e.t = 0; enemySfx(e, 'act', 'laser'); }
         }
         break;
       }
@@ -184,7 +185,7 @@ function updateEnemies(dt) {
             const ft = 0.9, sx = e.x + e.w / 2, sy = e.y + 4;
             bullets.push({ x: sx - 7, y: sy - 7, w: 14, h: 14, vx: (pcx - sx) / ft, vy: (pcy - sy) / ft - 0.5 * GRAVITY * 0.55 * ft,
                            grav: GRAVITY * 0.55, kind: 'bomb' });
-            sfx('throw');
+            enemySfx(e, 'act', 'throw');
             e.state = 'idle'; e.t = 0;
           }
         }
@@ -192,7 +193,7 @@ function updateEnemies(dt) {
       }
       case 'charge': {
         let sp = T.speed;
-        if (e.state === 'idle' && sameLevel && Math.sign(dx) === e.dir && Math.abs(dx) < 380 && e.t > 0.8) { e.state = 'windup'; e.t = 0; sfx('charge'); }
+        if (e.state === 'idle' && sameLevel && Math.sign(dx) === e.dir && Math.abs(dx) < 380 && e.t > 0.8) { e.state = 'windup'; e.t = 0; enemySfx(e, 'act', 'charge'); }
         if (e.state === 'windup') { sp = 0; if (e.t > 0.5) { e.state = 'charge'; e.t = 0; } }
         else if (e.state === 'charge') sp = 290;
         else if (e.state === 'stun') { sp = 0; if (e.t > 1.3) { e.state = 'idle'; e.t = 0; } }
@@ -207,6 +208,7 @@ function updateEnemies(dt) {
       case 'phase': {
         // 2.4초 보이고 1.4초 사라짐. 사라졌을 때는 더 빠르고, 맞지도 않고 때리지도 않음
         const cyc = e.t % 3.8;
+        if (e.ghost && cyc <= 2.4) enemySfx(e, 'act');   // 다시 나타날 때
         e.ghost = cyc > 2.4;
         e.alpha = e.ghost ? 0.15 : cyc < 0.3 ? cyc / 0.3 : 0.9;
         const sp = T.speed * (e.ghost ? 2 : 1), d = Math.hypot(dx, dy) || 1;
@@ -222,7 +224,7 @@ function updateEnemies(dt) {
         else if (e.state === 'warn' && e.t > 0.45) { e.state = 'fire'; e.t = 0; e.shots = 0; }
         else if (e.state === 'fire' && e.t > e.shots * 0.16) {
           const by = e.y + 14;
-          bullets.push({ x: e.dir > 0 ? e.x + e.w : e.x - 10, y: by, w: 10, h: 8, vx: e.dir * 260, vy: 0, kind: 'shot' }); sfx('eshot');
+          bullets.push({ x: e.dir > 0 ? e.x + e.w : e.x - 10, y: by, w: 10, h: 8, vx: e.dir * 260, vy: 0, kind: 'shot' }); enemySfx(e, 'act', 'eshot');
           if (++e.shots >= 3) { e.state = 'idle'; e.t = 0; }
         }
         break;
@@ -235,7 +237,7 @@ function updateEnemies(dt) {
         } else if (e.state === 'raise') {
           walk(e, dt, 0);
           if (e.t > 0.7) {
-            e.state = 'slam'; e.t = 0; addShake(9); sfx('slam');
+            e.state = 'slam'; e.t = 0; addShake(9); enemySfx(e, 'act', 'slam');
             const fy = e.y + e.h - 16;
             for (const s of [-1, 1]) bullets.push({ x: s > 0 ? e.x + e.w : e.x - 18, y: fy, w: 18, h: 16, vx: s * 230, vy: 0, kind: 'wave' });
             burst(e.x + e.w / 2, e.y + e.h, '#a8a29e', 14, 180);
@@ -293,7 +295,7 @@ function swordHit(box, down) {
 
 // 적에게 피해 1 + 경직 + 밀려남 (검·총 공통)
 function damageEnemy(e, dir, push) {
-  e.hp--; e.hurt = 0.28; e.flash = 0.12; sfx(e.hp <= 0 ? 'kill' : 'hit');
+  e.hp--; e.hurt = 0.28; e.flash = 0.12; enemySfx(e, e.hp <= 0 ? 'die' : 'hit', e.hp <= 0 ? 'kill' : 'hit');
   e.stun = e.T.heavy ? 0.18 : 0.4;                 // 경직: 거대골렘봇은 짧게
   e.kbx = e.T.heavy ? 0 : dir * push;
   if (e.state === 'charge' || e.state === 'windup') e.state = 'stun', e.t = 0;

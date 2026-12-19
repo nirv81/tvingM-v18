@@ -586,7 +586,13 @@ function drawStar(x, y, r1, r2) {
   }
   ctx.fill();
 }
+// 아이템 그림 그리기 (그림이 없으면 false → 예전 도형으로 그림). h = 화면 높이(px)
+function drawItemImg(k, x, y, h) {
+  const im = SPR.item?.[k]; if (!im?.width) return false;
+  const w = h * im.width / im.height; ctx.drawImage(im, x - w / 2, y - h / 2, w, h); return true;
+}
 function drawPotion(x, y, kind, size = 1) {
+  if (drawItemImg(kind, x, y + Math.sin(performance.now() / 300) * 2, (kind === 'full' ? 34 : 28) * size)) return;
   const P = POTION[kind], big = (kind === 'full' ? 1.25 : 1) * size;
   ctx.save(); ctx.translate(x, y + Math.sin(performance.now() / 300) * 2); ctx.scale(big, big);
   ctx.fillStyle = 'rgba(255,255,255,.15)'; ctx.beginPath(); ctx.arc(0, 2, 14, 0, Math.PI * 2); ctx.fill();
@@ -742,8 +748,9 @@ function drawRoom(dt = 0) {
   if (level.doubleJumpItem === roomId && !hasDoubleJump) {
     const by = OBJ.y + Math.sin(roomT * 3) * 4;
     ctx.fillStyle = 'rgba(124,224,240,.25)'; ctx.beginPath(); ctx.arc(OBJ.x, by, 22, 0, Math.PI * 2); ctx.fill();
+    if (!drawItemImg('djump', OBJ.x, by, 40)) {
     ctx.fillStyle = COLORS.jump;
-    ctx.beginPath(); ctx.moveTo(OBJ.x, by - 16); ctx.lineTo(OBJ.x + 14, by); ctx.lineTo(OBJ.x, by + 16); ctx.lineTo(OBJ.x - 14, by); ctx.fill();
+    ctx.beginPath(); ctx.moveTo(OBJ.x, by - 16); ctx.lineTo(OBJ.x + 14, by); ctx.lineTo(OBJ.x, by + 16); ctx.lineTo(OBJ.x - 14, by); ctx.fill(); }
   }
   // 총 아이템
   if (level.gunRoom === roomId && !hasGun) {
@@ -783,6 +790,7 @@ function drawRoom(dt = 0) {
 }
 
 function drawDashIcon(x, y, k = 1) {
+  if (drawItemImg('dash', x, y, 26 * k)) return;
   ctx.save(); ctx.translate(x, y); ctx.scale(k, k);
   ctx.fillStyle = '#f2e8d5'; ctx.fillRect(-6, -7, 8, 11); ctx.fillRect(-6, 1, 14, 5);   // 부츠
   ctx.fillStyle = '#f2b84b'; ctx.fillRect(-6, 4, 14, 2);
@@ -791,6 +799,7 @@ function drawDashIcon(x, y, k = 1) {
   ctx.restore();
 }
 function drawGunIcon(x, y, k = 1) {
+  if (drawItemImg('gun', x, y, 24 * k)) return;
   ctx.save(); ctx.translate(x, y); ctx.scale(k, k);
   ctx.fillStyle = '#9aa5b1'; ctx.fillRect(-10, -5, 20, 6);    // 총열
   ctx.fillStyle = '#4b5563'; ctx.fillRect(-10, 0, 7, 9);      // 손잡이
@@ -889,7 +898,7 @@ function drawHud() {
   for (const [k, own, key] of abil) {
     slot(x, 5, 38, own, key);
     ctx.globalAlpha = own ? 1 : 0.25;
-    if (k === 'jump') { ctx.fillStyle = COLORS.jump; ctx.beginPath(); ctx.moveTo(x + 19, 12); ctx.lineTo(x + 29, 25); ctx.lineTo(x + 19, 38); ctx.lineTo(x + 9, 25); ctx.fill(); ctx.fillStyle = '#fff'; ctx.fillRect(x + 17, 18, 4, 9); }
+    if (k === 'jump' && !drawItemImg('djump', x + 19, 25, 30)) { ctx.fillStyle = COLORS.jump; ctx.beginPath(); ctx.moveTo(x + 19, 12); ctx.lineTo(x + 29, 25); ctx.lineTo(x + 19, 38); ctx.lineTo(x + 9, 25); ctx.fill(); ctx.fillStyle = '#fff'; ctx.fillRect(x + 17, 18, 4, 9); }
     if (k === 'gun') drawGunIcon(x + 20, 26, 1);
     if (k === 'dash') drawDashIcon(x + 21, 27, 1);
     ctx.globalAlpha = 1;

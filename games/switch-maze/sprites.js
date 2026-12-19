@@ -36,4 +36,7 @@ for (let i = 1; i <= 30; i++) {
   SPR.plat.push(loadImg(`assets/tiles/p${n}.png`));
 }
 // 디자인 시트에 없던 칸(가시·부서지는 발판·깜빡이는 블록·잠긴 문·더블 점프 문·움직이는 발판): FJ 타일 시트를 참고해 SpriteCook으로 만듦
+// 아이템 그림: FJ 아이템 디자인 시트(designs/items.png)에서 잘라냄. 대시 모듈·더블 점프 부츠·50%/100% 회복·에너지 블래스터
+SPR.item = {};
+for (const k of ['dash', 'djump', 'half', 'full', 'gun']) SPR.item[k] = loadImg(`assets/items/${k}.png`);
 for (const k of ['spike', 'crumble', 'lock', 'gate', 'blink', 'blink2', 'mplat']) SPR.misc[k] = loadImg(`assets/misc/${k}.png`);
