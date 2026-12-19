@@ -47,6 +47,17 @@ const ENEMY_TYPES = {
 };
 // v1.3.0 (FJ): 적 체력 30% 줄임 (최소 1). 처치 점수는 예전 체력 기준 그대로 (체력 1당 50점) – 랭킹 기록과 비교가 맞게
 for (const T of Object.values(ENEMY_TYPES)) { T.pts = T.hp * 50; T.hp = Math.max(1, Math.round(T.hp * 0.7)); }
+// v1.4.0 (FJ): 무게 = 크기(가로×세로÷10). 무게 등급마다 경직 시간·밀려나는 정도·연속 경직 횟수·경직 무효 시간
+//   연속 경직: 앞 경직이 끝나고 1초 안에 또 경직되면 이어서 셈. 정해진 횟수만큼 경직되면 그 경직이 끝난 뒤 '버팀' 시간 동안은
+//   맞아도 체력만 깎이고 경직·밀림·공격 끊김이 없음 (무거울수록 빨리·오래 버팀: 무한 경직으로 큰 적을 쉽게 잡지 못하게)
+const WEIGHT_CLASSES = [
+  { name: '가벼움', max: 70,  stun: 0.40, kb: 1.0,  chain: 3, armor: 0.5 },
+  { name: '보통',   max: 110, stun: 0.32, kb: 0.8,  chain: 3, armor: 0.6 },
+  { name: '무거움', max: 160, stun: 0.25, kb: 0.55, chain: 2, armor: 0.8 },
+  { name: '초중량', max: 1e9, stun: 0.18, kb: 0,    chain: 2, armor: 1.0 },
+];
+const CHAIN_GAP = 1.0;
+for (const T of Object.values(ENEMY_TYPES)) { T.weight = Math.round(T.w * T.h / 10); T.wc = WEIGHT_CLASSES.find(c => T.weight <= c.max); }
 
 let enemies = [], bullets = [];
 
@@ -163,6 +174,8 @@ function updateEnemies(dt) {
     if (e.exiting) { e.x += e.exiting * 380 * dt; continue; }   // 문 밖으로 날아가는 중
     if (e.falling) { e.vy = Math.min(e.vy + GRAVITY * dt, MAX_FALL); e.y += e.vy * dt; continue; }   // 바닥 구멍으로 떨어지는 중
     e.t += dt;
+    if (e.armor > 0) e.armor -= dt;
+    e.sinceStun = (e.sinceStun ?? 99) + dt;
     if (e.hurt > 0) e.hurt -= dt;
     if (e.flash > 0) e.flash -= dt;
     e.kbx *= Math.pow(0.0005, dt);           // 맞고 밀려난 속도는 빠르게 줄어듦
@@ -392,12 +405,19 @@ function swordHit(box, down) {
 // 적에게 피해(기본 1, 검·총 강화로 커짐) + 경직 + 밀려남 (검·총 공통)
 function damageEnemy(e, dir, push, dmg = 1) {
   e.hp = Math.round((e.hp - dmg) * 1000) / 1000; e.hurt = 0.28; e.flash = 0.12; enemySfx(e, e.hp <= 0 ? 'die' : 'hit', e.hp <= 0 ? 'kill' : 'hit');
-  e.stun = e.T.heavy ? 0.18 : 0.4;                 // 경직: 거대골렘봇은 짧게
-  e.kbx = e.T.heavy ? 0 : dir * push;
-  if (e.state === 'charge' || e.state === 'windup') e.state = 'stun', e.t = 0;
-  else if (['aim', 'warn', 'fire', 'throw', 'raise', 'crouch'].includes(e.state)) { e.state = 'idle'; e.t = 0; } // 공격 준비가 끊김
-  else if (e.state === 'sleep' || e.state === 'wake') { e.state = 'fly'; e.t = 0; }
-  const ex = e.x + e.w / 2, ey = e.y + e.h / 2;
+  const C = e.T.wc, ex = e.x + e.w / 2, ey = e.y + e.h / 2;
+  if (e.armor > 0 && e.hp > 0) {                  // 버팀: 체력만 깎임
+    burst(ex, ey, '#ffb347', 6, 160);
+  } else {
+    if ((e.sinceStun ?? 99) > CHAIN_GAP) e.chain = 0;
+    e.chain = (e.chain || 0) + 1; e.sinceStun = -C.stun;   // 경직이 끝난 때부터 셈
+    e.stun = C.stun;
+    e.kbx = dir * push * C.kb;
+    if (e.chain >= C.chain) { e.chain = 0; e.armor = C.stun + C.armor; if (e.hp > 0) floatText(ex, e.y - 4, '버팀!', '#ffb347'); }
+    if (e.state === 'charge' || e.state === 'windup') e.state = 'stun', e.t = 0;
+    else if (['aim', 'warn', 'fire', 'throw', 'raise', 'crouch'].includes(e.state)) { e.state = 'idle'; e.t = 0; } // 공격 준비가 끊김
+    else if (e.state === 'sleep' || e.state === 'wake') { e.state = 'fly'; e.t = 0; }
+  }
   burst(ex, ey, '#fff3b0', 10, 220);
   if (e.hp <= 0) {
     e.info.dead = true;                                    // 한 번 쓰러뜨린 적은 다시 나오지 않음
@@ -491,6 +511,10 @@ function drawEnemies() {
     drawEnemySprite(e, x, y);
     ctx.globalAlpha = 1;
     drawEnemyExtras(e, x, y);
+    if (e.armor > 0 && !(e.stun > 0)) {             // 버팀(경직 무효): 주황 테두리가 깜빡임
+      ctx.strokeStyle = `rgba(255,179,71,${0.45 + 0.35 * Math.sin(e.t * 20)})`; ctx.lineWidth = 2;
+      ctx.strokeRect(x - 3, y - 3, w + 6, h + 6);
+    }
     if (e.state === 'sleep') { ctx.fillStyle = '#c9d1d9'; ctx.font = 'bold 11px sans-serif'; ctx.fillText('z', x + w - 2, y + 4 - (e.t * 8) % 8); }
     if (e.state === 'windup') { ctx.fillStyle = '#ff3b3b'; ctx.font = 'bold 22px sans-serif'; ctx.textAlign = 'center'; ctx.fillText('!', x + w / 2, y - 10); ctx.textAlign = 'left'; }
     if (e.state === 'stun' && T.ai === 'charge') { ctx.fillStyle = '#f5d90a'; for (let i = 0; i < 3; i++) { const a = e.t * 6 + i * 2.1; ctx.fillRect(x + w / 2 + Math.cos(a) * 12, y - 6 + Math.sin(a) * 3, 4, 4); } }
