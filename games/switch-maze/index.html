@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>스위치 미로</title>
+  <meta name="claude:search" content="A side-view metroidvania-style maze game prototype drawn on a canvas. Pick stage 1, 2 or 3, jump between randomly generated rooms, step on colored switches to open matching doors elsewhere, find a double-jump item, cross spike rooms and slash ten kinds of enemies with a sword as a small chibi robot. Scores from clear time and kills are saved per player in a ranking.">
+  <link rel="artifact-thumbnail" href="screenshot.png">
+  <style>
+    body { margin: 0; background: #08090f; color: #e6e8f0; font: 15px/1.4 sans-serif; display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 12px; }
+    canvas { width: min(100%, 640px); height: auto; image-rendering: pixelated; }
+    #panel { width: min(100%, 640px); display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    #panel input { flex: 1 1 140px; height: 42px; }
+    #panel select, #panel input, button { font-size: 16px; padding: 8px 10px; border-radius: 6px; border: 1px solid #3a3f5c; background: #1b1d2a; color: #e6e8f0; min-height: 40px; }
+    button { cursor: pointer; background: #3a3f5c; }
+    button.danger { background: #8a2c30; }
+    button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid #7ce0f0; }
+    #msg { color: #ffb4b4; min-height: 1.4em; width: min(100%, 640px); }
+    #ranking { position: fixed; inset: 0; background: rgba(0,0,0,.8); display: none; align-items: center; justify-content: center; padding: 12px; }
+    #ranking.open { display: flex; }
+    #ranking .box { background: #12131c; border: 1px solid #3a3f5c; border-radius: 10px; padding: 16px; width: min(100%, 520px); }
+    #ranking h2 { margin: 0 0 10px; font-size: 22px; }
+    #tabs { display: flex; gap: 6px; margin-bottom: 10px; }
+    #tabs button[aria-selected=true] { background: #5b7bb5; }
+    table { width: 100%; border-collapse: collapse; }
+    th, td { text-align: left; padding: 6px 4px; border-bottom: 1px solid #262a3d; }
+    td.num, th.num { text-align: right; }
+    tr.me td { color: #7ce0f0; }
+  </style>
+</head>
+<body>
+  <canvas id="game"></canvas>
+  <div id="panel">
+    <label for="player-select">플레이어</label>
+    <select id="player-select"></select>
+    <button id="del-btn" class="danger" type="button">삭제</button>
+    <input id="new-name" placeholder="새 플레이어 이름" maxlength="12" autocomplete="off">
+    <button id="add-btn" type="button">추가</button>
+    <button id="rank-btn" type="button">랭킹 보기</button>
+  </div>
+  <div id="msg"></div>
+  <div id="ranking" role="dialog" aria-label="랭킹">
+    <div class="box">
+      <h2>랭킹</h2>
+      <div id="tabs"></div>
+      <table><thead><tr><th>순위</th><th>플레이어</th><th class="num">점수</th><th class="num">시간</th><th class="num">처치</th><th>날짜</th></tr></thead><tbody id="rank-body"></tbody></table>
+      <p style="color:#9aa0c0;font-size:13px">점수 = 클리어 1000 + 처치한 적 × 100 + (기준 시간 − 걸린 시간) × 10. 중간에 쓰러지면 기록이 남지 않아요.</p>
+      <button id="rank-close" type="button">닫기</button>
+    </div>
+  </div>
+  <script src="levels.js"></script>
+  <script src="enemies.js"></script>
+  <script src="storage.js"></script>
+  <script src="game.js"></script>
+  <script src="ui.js"></script>
+</body>
+</html>
