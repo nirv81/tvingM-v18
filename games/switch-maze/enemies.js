@@ -87,6 +87,15 @@ function updateEnemies(dt) {
     if (e.flash > 0) e.flash -= dt;
     e.kbx *= Math.pow(0.0005, dt);           // 맞고 밀려난 속도는 빠르게 줄어듦
     if (Math.abs(e.kbx) < 5) e.kbx = 0;
+    // 경직: 맞은 직후 잠깐 아무 행동도 못 하고 뒤로 밀리기만 함
+    if (e.stun > 0) {
+      e.stun -= dt;
+      const flying = ['swoop', 'sniper', 'phase'].includes(e.T.ai);
+      if (!flying) e.vy = Math.min(e.vy + GRAVITY * dt, MAX_FALL);
+      const r = flying ? (e.x += e.kbx * dt, { hitY: false }) : moveBox(e, e.kbx * dt, e.vy * dt);
+      if (r.hitY) e.vy = 0;
+      continue;
+    }
     const cx = e.x + e.w / 2, cy = e.y + e.h / 2;
     const T = e.T, dx = pcx - cx, dy = pcy - cy;
     const sameLevel = Math.abs(player.y + player.h - (e.y + e.h)) < 34;
@@ -213,10 +222,14 @@ function updateEnemies(dt) {
       }
     }
   }
-  // 문 밖으로 밀려나가지 않게 방 안에 붙잡아 둠
-  for (const e of enemies) e.x = Math.max(TS, Math.min(W - TS - e.w, e.x));
-  // 바닥 구멍으로 떨어진 적은 사라짐
-  enemies = enemies.filter(e => e.y < RH);
+  // 적은 방 밖으로 나가지 않음: 문·천장 구멍·바닥 구멍 쪽으로 가도 방 안쪽 벽 안에 붙잡아 둠
+  for (const e of enemies) {
+    if (e.x < TS) { e.x = TS; if (e.dir < 0) e.dir = 1; e.kbx = 0; }
+    if (e.x > W - TS - e.w) { e.x = W - TS - e.w; if (e.dir > 0) e.dir = -1; e.kbx = 0; }
+    if (e.y < TS) { e.y = TS; if (e.vy < 0) e.vy = 0; }
+    const floorTop = (ROWS - 1) * TS;
+    if (e.y + e.h > floorTop) { e.y = floorTop - e.h; if (e.vy > 0) e.vy = 0; }
+  }
 
   for (const b of bullets) {
     if (b.grav) b.vy += b.grav * dt;
@@ -242,18 +255,9 @@ function swordHit(box, down) {
     if (e.hurt > 0 || !overlap(box, e)) continue;
     if (e.ghost) continue;                                   // 사라진 망령봇은 안 맞음
     if (down && e.T.spiky) { clank = true; e.hurt = 0.2; continue; } // 톱날 위는 포고 불가
-    e.hp--; e.hurt = 0.28; e.flash = 0.12; hit++;
+    damageEnemy(e, player.facing, down ? 0 : 320);
+    hit++;
     if (down) bounce = true;
-    if (!e.T.heavy) { e.kbx = player.facing * (down ? 0 : 320); if (e.state === 'charge') { e.state = 'stun'; e.t = 0; } }
-    const ex = e.x + e.w / 2, ey = e.y + e.h / 2;
-    burst(ex, ey, '#fff3b0', 8, 200);
-    if (e.hp <= 0) {
-      e.info.dead = true;                                    // 한 번 쓰러뜨린 적은 다시 나오지 않음
-      burst(ex, ey, e.T.color, 22, 260); burst(ex, ey, '#ff4d4d', 8, 160);
-      floatText(ex, e.y - 6, '+100', '#f5d90a');
-      addShake(e.T.heavy ? 10 : 5);
-      maybeDrop(ex, ey);
-    }
   }
   enemies = enemies.filter(e => e.hp > 0);
   const before = bullets.length;
@@ -261,6 +265,36 @@ function swordHit(box, down) {
   if (bullets.length < before) { hit++; if (down) bounce = true; }
   if (clank) { burst(box.x + box.w / 2, box.y + 8, '#cfd8dc', 6, 150); bounce = true; }
   return { hit, bounce };
+}
+
+// 적에게 피해 1 + 경직 + 밀려남 (검·총 공통)
+function damageEnemy(e, dir, push) {
+  e.hp--; e.hurt = 0.28; e.flash = 0.12;
+  e.stun = e.T.heavy ? 0.18 : 0.4;                 // 경직: 거대골렘봇은 짧게
+  e.kbx = e.T.heavy ? 0 : dir * push;
+  if (e.state === 'charge' || e.state === 'windup') e.state = 'stun', e.t = 0;
+  else if (['aim', 'warn', 'fire', 'throw', 'raise', 'crouch'].includes(e.state)) { e.state = 'idle'; e.t = 0; } // 공격 준비가 끊김
+  else if (e.state === 'sleep' || e.state === 'wake') { e.state = 'fly'; e.t = 0; }
+  const ex = e.x + e.w / 2, ey = e.y + e.h / 2;
+  burst(ex, ey, '#fff3b0', 10, 220);
+  if (e.hp <= 0) {
+    e.info.dead = true;                                    // 한 번 쓰러뜨린 적은 다시 나오지 않음
+    burst(ex, ey, e.T.color, 22, 260); burst(ex, ey, '#ff4d4d', 8, 160);
+    floatText(ex, e.y - 6, '+100', '#f5d90a');
+    addShake(e.T.heavy ? 10 : 5);
+    maybeDrop(ex, ey);
+  }
+}
+
+// 주인공 총알이 적에 맞았는지. 맞으면 true
+function shotHit(s) {
+  for (const e of enemies) {
+    if (e.ghost || !overlap(s, e)) continue;
+    damageEnemy(e, Math.sign(s.vx), 200);
+    enemies = enemies.filter(o => o.hp > 0);
+    return true;
+  }
+  return false;
 }
 
 // 주인공이 닿았는지 (적 몸 또는 탄). 닿은 쪽의 x 좌표를 돌려줌
@@ -290,7 +324,9 @@ function rivets(x, y, w) { ctx.fillStyle = 'rgba(255,255,255,.35)'; for (let i =
 
 function drawEnemies() {
   for (const e of enemies) {
-    const { x, y, w, h, dir: f } = e, T = e.T;
+    const { w, h, dir: f } = e, T = e.T;
+    const jig = e.stun > 0 ? (Math.random() - 0.5) * 4 : 0;   // 경직 중 부들부들
+    const x = e.x + jig, y = e.y;
     ctx.save();
     ctx.globalAlpha = e.alpha;
     const base = e.flash > 0 ? '#ffffff' : T.color;

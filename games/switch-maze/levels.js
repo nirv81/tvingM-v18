@@ -118,6 +118,11 @@ function tryGenerate(cfg, rnd) {
     for (let k = 0; k < n; k++) enemies[id].push({ kind: pick(ENEMY_KINDS), col: cols[k] });
   }
 
+  // 총 아이템: 문을 하나도 열지 않고 갈 수 있는 방 중 하나(시작·도착·열쇠 방·가시 방 제외)에 놓음
+  const gunCands = [...reach([])].filter(id => !used.has(id) && !hardRooms.includes(id));
+  const gunRoom = pick(gunCands.filter(id => !path.includes(id))) || pick(gunCands) || null;
+  if (!gunRoom) return null;
+
   // 7) 까다로운 방 모양, 보통 방의 공중 발판 모양(0 = 없음), 회복 아이템 방 10%
   const hardType = {};
   const typeOrder = shuffle([...HARD_TYPES]);   // 4가지가 고르게 나오도록 섞어서 돌아가며
@@ -141,6 +146,7 @@ function tryGenerate(cfg, rnd) {
     links: edges.map(e => e.lock ? [e.a, e.b, e.lock] : [e.a, e.b]),
     switches,
     doubleJumpItem: item,
+    gunRoom,
     start: path[0],
     goal,
   };
