@@ -615,10 +615,13 @@ function buildBackground() {
   const img = SPR.biome[bi];
   if (img && img.width) {
     // 방마다 그림을 살짝 다르게: 좌우 뒤집기
-    g.save(); if (R() < 0.5) { g.translate(W, 0); g.scale(-1, 1); } g.drawImage(img, 0, 0, W, RH); g.restore();
+    // 발판과 구분되도록 뒷배경은 채도·밝기를 낮추고 아주 살짝 흐리게 (FJ 요청)
+    g.save(); if (R() < 0.5) { g.translate(W, 0); g.scale(-1, 1); }
+    if ('filter' in g) g.filter = 'saturate(0.4) brightness(0.7) blur(1px)';
+    g.drawImage(img, 0, 0, W, RH); g.restore();
   } else { g.fillStyle = B.wall; g.fillRect(0, 0, W, RH); }
   // 캐릭터가 잘 보이도록 배경을 조금 어둡게 + 가장자리 그늘
-  g.fillStyle = 'rgba(6,8,18,.5)'; g.fillRect(0, 0, W, RH);
+  g.fillStyle = 'rgba(6,8,18,.35)'; g.fillRect(0, 0, W, RH);
   const v = g.createRadialGradient(W / 2, RH / 2, RH * 0.35, W / 2, RH / 2, W * 0.62);
   v.addColorStop(0, 'rgba(0,0,0,0)'); v.addColorStop(1, 'rgba(0,0,0,.5)');
   g.fillStyle = v; g.fillRect(0, 0, W, RH);
@@ -721,8 +724,15 @@ function drawRoom(dt = 0) {
       if (!drawMisc(v === 5 ? 'blink' : 'blink2', x, y - 1, TS, 15)) { ctx.fillStyle = v === 5 ? '#f472b6' : '#60a5fa'; ctx.fillRect(x + 1, y, TS - 2, 12); }
       ctx.globalAlpha = 1;
     } else if (typeof v === 'string') {           // 잠긴 문: 스위치 색 테두리·불빛
-      const col = COLORS[v.slice(4)];
-      if (drawMisc('lock', x, y, TS, TS)) {
+      const col = COLORS[v.slice(4)], dim = SPR.door[v.slice(4)];
+      if (dim?.width) {                           // FJ 문 그림 하나를 두 칸에 걸쳐 그림 (좌우 문은 세워서)
+        const side = c === 0 || c === COLS - 1;
+        if (side ? r !== 7 : c !== 7) continue;
+        ctx.save();
+        if (side) { ctx.translate(x + TS / 2, y + TS); ctx.rotate(c === 0 ? Math.PI / 2 : -Math.PI / 2); ctx.drawImage(dim, -TS, -TS / 2, TS * 2, TS); }
+        else { ctx.translate(x + TS, y + TS / 2); if (r === 0) ctx.rotate(Math.PI); ctx.drawImage(dim, -TS, -TS / 2, TS * 2, TS); }
+        ctx.restore();
+      } else if (drawMisc('lock', x, y, TS, TS)) {
         ctx.strokeStyle = col; ctx.lineWidth = 3; ctx.strokeRect(x + 1.5, y + 1.5, TS - 3, TS - 3);
         ctx.globalAlpha = 0.55 + Math.sin(roomT * 4) * 0.25; ctx.fillStyle = col; ctx.fillRect(x + 15, y + 6, 10, 4); ctx.globalAlpha = 1;
       } else {
@@ -740,9 +750,17 @@ function drawRoom(dt = 0) {
   for (const color in level.switches) {
     if (level.switches[color] !== roomId) continue;
     const on = switchesOn[color];
+    const sw = SPR.sw[color];
+    if (sw?.width) {                              // FJ 레버 스위치: 켜면 레버가 반대로 넘어가고 빛남
+      const h = 48, w = h * sw.width / sw.height;
+      ctx.save(); ctx.translate(OBJ.x, OBJ.y + 20 - h / 2);
+      if (on) { ctx.shadowColor = COLORS[color]; ctx.shadowBlur = 16 + Math.sin(roomT * 4) * 5; ctx.scale(-1, 1); }
+      ctx.drawImage(sw, -w / 2, -h / 2, w, h); ctx.restore();
+    } else {
     ctx.fillStyle = '#2a2d3d'; ctx.fillRect(OBJ.x - 20, OBJ.y + 14, 40, 6);
     ctx.fillStyle = COLORS[color]; ctx.fillRect(OBJ.x - 14, OBJ.y + (on ? 10 : 2), 28, on ? 4 : 12);
-    if (!on) { ctx.fillStyle = '#fff'; ctx.font = '12px sans-serif'; ctx.textAlign = 'center'; ctx.fillText('▼', OBJ.x, OBJ.y - 12 + Math.sin(roomT * 5) * 3); ctx.textAlign = 'left'; }
+    }
+    if (!on) { ctx.fillStyle = '#fff'; ctx.font = '12px sans-serif'; ctx.textAlign = 'center'; ctx.fillText('▼', OBJ.x, OBJ.y - 34 + Math.sin(roomT * 5) * 3); ctx.textAlign = 'left'; }
   }
   // 더블 점프 아이템
   if (level.doubleJumpItem === roomId && !hasDoubleJump) {
