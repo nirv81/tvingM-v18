@@ -69,5 +69,11 @@
   addEventListener('keydown', e => { if (e.key === 'Escape') closeRanking(); });
 
   window.uiMessage = t => { msg.textContent = t; };
+  // 소리 켜기/끄기 (게임 안에서는 N 키)
+  const soundBtn = $('sound-btn');
+  const showSound = () => { const on = audioSet.music || audioSet.sfx; soundBtn.textContent = on ? '소리 켜짐 🔊' : '소리 꺼짐 🔇'; soundBtn.setAttribute('aria-pressed', on); };
+  soundBtn.addEventListener('click', () => { audioReady(); toggleSound(); showSound(); soundBtn.blur(); });
+  addEventListener('keydown', e => { if (e.code === 'KeyN') setTimeout(showSound); });
+  showSound();
   renderPlayers();
 }
