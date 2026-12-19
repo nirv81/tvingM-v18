@@ -61,7 +61,9 @@ const canvas = document.getElementById('game');
 canvas.width = W; canvas.height = H;
 const ctx = canvas.getContext('2d');
 
-let state = 'menu'; // menu | play | map | dying | clear | over
+let state = 'menu'; // menu | play | pause | map | dying | clear | over
+let pauseSel = 0;    // 일시정지 메뉴에서 고른 줄
+const PAUSE_ITEMS = ['계속하기', '새 지도로 다시 하기', '첫 화면으로 (이번 판은 기록되지 않음)'];
 let menuSel = 0;     // 단계 선택 화면에서 고른 단계 (키보드 ←→·조이패드)
 let result = null;   // 클리어 결과
 let level, roomId, tiles, player, switchesOn, hasDoubleJump, visited, message, msgTimer;
@@ -284,6 +286,7 @@ function hurtPlayer(srcX, dmg) {
 // ---------- 업데이트 ----------
 function update(dt) {
   if (msgTimer > 0) msgTimer -= dt;
+  if (state === 'pause') { jumpPressed = attackPressed = jumpReleased = shootPressed = dashPressed = false; return; } // 일시정지: 시간도 멈춤
   if (state === 'map') { level.time += dt; jumpPressed = attackPressed = jumpReleased = false; return; } // 지도를 보는 동안에도 시간은 흐름
   if (state === 'dying') { level.time += dt; dyingT -= dt; updateFx(dt); if (dyingT <= 0) state = 'over'; return; }
   if (state !== 'play') { jumpPressed = attackPressed = jumpReleased = false; return; }
@@ -809,7 +812,7 @@ function drawHud() {
     else ctx.fillRect(ox + ax * cell, oy + Math.max(ay, by) * cell - 2, s, 3);             // 위아래 문
     ctx.globalAlpha = 1;
   }
-  if (msgTimer > 0) {
+  if (msgTimer > 0 && state !== 'pause') {
     ctx.font = '15px sans-serif';
     ctx.fillStyle = 'rgba(0,0,0,.7)'; ctx.fillRect(0, HUD + 44, W, 32);   // 방 위쪽에 안내 문구
     ctx.fillStyle = '#fff'; ctx.textAlign = 'center';
@@ -818,6 +821,25 @@ function drawHud() {
 }
 
 // 전체 지도 (M 또는 Tab): 가본 방, 이어진 길, 잠긴 문 색, 스위치·아이템·별 위치
+const pauseBtns = PAUSE_ITEMS.map((t, i) => ({ x: W / 2 - 170, y: 200 + i * 56, w: 340, h: 44, i }));
+function drawPause() {
+  drawRoom(); drawHud();
+  ctx.fillStyle = 'rgba(5,6,12,.78)'; ctx.fillRect(0, 0, W, H);
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillStyle = '#fff'; ctx.font = 'bold 30px sans-serif'; ctx.fillText('일시정지', W / 2, 130);
+  ctx.font = '14px sans-serif'; ctx.fillStyle = '#9aa0c0';
+  ctx.fillText(`${level.name} · ${level.time.toFixed(1)}초 · 시간이 멈춰 있어요`, W / 2, 165);
+  for (const b of pauseBtns) {
+    const on = b.i === pauseSel;
+    ctx.fillStyle = on ? '#5b7bb5' : '#2a2e45'; ctx.fillRect(b.x, b.y, b.w, b.h);
+    if (on) { ctx.strokeStyle = '#7ce0f0'; ctx.lineWidth = 3; ctx.strokeRect(b.x - 2, b.y - 2, b.w + 4, b.h + 4); }
+    ctx.fillStyle = '#fff'; ctx.font = (on ? 'bold ' : '') + '17px sans-serif'; ctx.fillText(PAUSE_ITEMS[b.i], W / 2, b.y + b.h / 2);
+  }
+  ctx.font = '13px sans-serif'; ctx.fillStyle = '#9aa0c0';
+  ctx.fillText('↑↓ 고르기 · Enter/Space 선택 · Esc/P 계속 · 조이패드: 십자키 + A, Menu 계속', W / 2, 390);
+  ctx.textAlign = 'left';
+}
+
 function drawMap() {
   drawRoom(); drawHud();
   ctx.fillStyle = 'rgba(5,6,12,.92)'; ctx.fillRect(0, HUD, W, RH);
@@ -888,8 +910,8 @@ function drawMenu() {
   ctx.fillText(me ? `플레이어: ${me.name}` : '아래에서 플레이어를 먼저 추가하세요', W / 2, 314);
   ctx.font = '13px sans-serif'; ctx.fillStyle = '#9aa0c0';
   ctx.fillText('←→/AD 이동 · Space/↑/W 점프(짧게 누르면 낮게) · J/X 검 · 공중에서 ↓/S+검 = 내려찍기', W / 2, 352);
-  ctx.fillText('K/C 총 · Shift/L 대시 (아이템을 주운 뒤) · Q 50% 회복 · E 100% 회복 · M 지도 · R 새 지도 · Esc 단계 선택', W / 2, 374);
-  ctx.fillText('조이패드: 스틱/십자키 이동 · A 점프 · X 검 · B 총 · RT 대시 · LB 50% · RB 100% · Y 지도 · Menu 단계 선택', W / 2, 396);
+  ctx.fillText('K/C 총 · Shift/L 대시 (주운 뒤) · Q 50% · E 100% 회복 · M 지도 · Esc/P 일시정지', W / 2, 374);
+  ctx.fillText('조이패드: 스틱/십자키 이동 · A 점프 · X 검 · B 총 · RT 대시 · LB 50% · RB 100% · Y 지도 · Menu 일시정지', W / 2, 396);
   ctx.textAlign = 'left';
 }
 
@@ -941,10 +963,23 @@ function keyDown(code) {
   else if ((state === 'over' || state === 'clear') && code === 'KeyR') startLevel(level.index);
   else if (state === 'map' && ['KeyM', 'Tab', 'Escape'].includes(code) && first) state = 'play';
   else if (state === 'play' && ['KeyM', 'Tab'].includes(code) && first) state = 'map';
-  else if (state === 'play' && code === 'Escape') state = 'menu';
+  else if (state === 'play' && (code === 'Escape' || code === 'KeyP') && first) { state = 'pause'; pauseSel = 0; for (const k of ['ArrowLeft', 'ArrowRight', 'ArrowDown', 'KeyA', 'KeyD', 'KeyS']) keys[k] = false; }
+  else if (state === 'pause' && first) pauseKey(code);
   else if (state === 'play' && code === 'KeyR') startLevel(level.index);
   else if (state === 'play' && code === 'KeyQ' && first) usePotion('half');
   else if (state === 'play' && code === 'KeyE' && first) usePotion('full');
+}
+function pauseKey(code) {
+  if (code === 'Escape' || code === 'KeyP') { state = 'play'; return; }
+  if (['ArrowUp', 'KeyW'].includes(code)) pauseSel = (pauseSel + PAUSE_ITEMS.length - 1) % PAUSE_ITEMS.length;
+  if (['ArrowDown', 'KeyS'].includes(code)) pauseSel = (pauseSel + 1) % PAUSE_ITEMS.length;
+  if (['Enter', 'Space', 'KeyJ'].includes(code)) choosePause(pauseSel);
+}
+function choosePause(i) {
+  keys.Enter = keys.Space = keys.KeyJ = false; jumpPressed = attackPressed = false;
+  if (i === 0) state = 'play';
+  else if (i === 1) startLevel(level.index);
+  else state = 'menu';
 }
 function keyUp(code) { if (JUMP_KEYS.includes(code) && keys[code]) jumpReleased = true; keys[code] = false; }
 addEventListener('keydown', e => {
@@ -961,13 +996,13 @@ let padDirs = new Set(), padBtn = {}, padSeen = false;   // padBtn[버튼 번호
 function padCode(i) {
   const ended = state === 'clear' || state === 'over';
   switch (i) {
-    case 0: return state === 'menu' ? 'Enter' : ended ? 'KeyR' : 'Space';   // A
+    case 0: return state === 'menu' || state === 'pause' ? 'Enter' : ended ? 'KeyR' : 'Space';   // A
     case 2: return 'KeyJ';                                                   // X
     case 1: return 'KeyK';                                                   // B
     case 4: return 'KeyQ';                                                   // LB
     case 5: return 'KeyE';                                                   // RB
     case 3: case 8: return state === 'clear' ? 'KeyL' : 'KeyM';              // Y, View
-    case 9: return ended ? 'Enter' : 'Escape';                               // Menu
+    case 9: return ended ? 'Enter' : 'Escape';                               // Menu: 일시정지 / 계속
     case 6: case 7: return 'ShiftLeft';                                      // LT, RT 대시
   }
   return null;
@@ -989,6 +1024,7 @@ function pollGamepad() {
   if (pressed(14) || ax < -0.4) dirs.add('ArrowLeft');
   if (pressed(15) || ax > 0.4) dirs.add('ArrowRight');
   if (pressed(13) || ay > 0.5) dirs.add('ArrowDown');
+  if (state === 'pause' && (pressed(12) || ay < -0.5)) dirs.add('ArrowUp');   // 위는 일시정지 메뉴에서만 (게임 중엔 점프 키라서)
   for (const c of dirs) if (!padDirs.has(c) && !rankOpen) keyDown(c);
   for (const c of padDirs) if (!dirs.has(c)) keyUp(c);
   padDirs = rankOpen ? new Set() : dirs;
@@ -1006,6 +1042,8 @@ canvas.addEventListener('click', e => {
   const mx = (e.clientX - rect.left) * W / rect.width, my = (e.clientY - rect.top) * H / rect.height;
   if (state === 'menu') {
     for (const b of buttons) if (mx >= b.x && mx < b.x + b.w && my >= b.y && my < b.y + b.h) startLevel(b.i);
+  } else if (state === 'pause') {
+    for (const b of pauseBtns) if (mx >= b.x && mx < b.x + b.w && my >= b.y && my < b.y + b.h) choosePause(b.i);
   } else if (state === 'clear' || state === 'over') state = 'menu';
 });
 
@@ -1017,6 +1055,7 @@ function frame(dt) {
   if (state === 'menu') drawMenu();
   else if (state === 'play' || state === 'dying') { drawRoom(dt); drawHud(); }
   else if (state === 'map') drawMap();
+  else if (state === 'pause') drawPause();
   else if (state === 'clear') drawClear();
   else drawOver();
 }
