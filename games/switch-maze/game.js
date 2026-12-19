@@ -785,14 +785,29 @@ function drawHud() {
   if (hasGun) { drawGunIcon(372, 34, 0.7); ctx.fillStyle = '#7ce0f0'; ctx.fillText('K', 384, 34); }
   if (hasDash) { drawDashIcon(402, 34, 0.7); ctx.fillStyle = '#bff4ff'; ctx.fillText('⇧', 412, 34); }
   ctx.fillStyle = '#6b7090'; ctx.font = '12px sans-serif'; ctx.fillText('M 지도', 436, 34);
-  // 미니맵 (가본 방만)
-  const cell = Math.floor(40 / level.mapH), g = 1, s = cell - g;
-  const ox = W - 10 - level.mapW * cell, oy = (HUD - level.mapH * cell) / 2;
+  // 미니맵: 가본 방 + 한 번 가본 방의 스위치(색 칸)와 잠긴 문(색 막대)
+  const cell = Math.floor(44 / level.mapH), g = 1, s = cell - g;
+  const ox = W - 8 - level.mapW * cell, oy = (HUD - level.mapH * cell) / 2;
   ctx.fillStyle = '#1a1c28'; ctx.fillRect(ox - 2, oy - 2, level.mapW * cell + 3, level.mapH * cell + 3);
+  const cx0 = id => ox + level.rooms[id][0] * cell, cy0 = id => oy + level.rooms[id][1] * cell;
+  const switchIn = id => Object.keys(level.switches).find(c => level.switches[c] === id);
   for (const id of visited) {
-    const [mx, my] = level.rooms[id];
+    const x = cx0(id), y = cy0(id), sw = switchIn(id);
     ctx.fillStyle = id === roomId ? '#fff' : '#6b7090';
-    ctx.fillRect(ox + mx * (s + g), oy + my * (s + g), s, s);
+    ctx.fillRect(x, y, s, s);
+    if (sw) {                                   // 스위치 방: 스위치 색 (켜기 전에는 가운데가 비어 보임)
+      ctx.fillStyle = COLORS[sw]; ctx.fillRect(x + (id === roomId ? 1 : 0), y + (id === roomId ? 1 : 0), s - (id === roomId ? 2 : 0), s - (id === roomId ? 2 : 0));
+      if (!switchesOn[sw] && s >= 5) { ctx.fillStyle = '#1a1c28'; ctx.fillRect(x + s / 2 - 1, y + s / 2 - 1, 2, 2); }
+    }
+  }
+  for (const [a, b, lock] of level.links) {      // 문: 양쪽 중 한 방이라도 가봤으면 잠긴 문을 색 막대로
+    if (!lock || (!visited.has(a) && !visited.has(b))) continue;
+    const open = lock === 'jump' ? hasDoubleJump : switchesOn[lock];
+    const [ax, ay] = level.rooms[a], [bx, by] = level.rooms[b];
+    ctx.fillStyle = COLORS[lock]; ctx.globalAlpha = open ? 0.35 : 1;
+    if (ay === by) ctx.fillRect(ox + Math.max(ax, bx) * cell - 2, oy + ay * cell, 3, s);   // 좌우 문
+    else ctx.fillRect(ox + ax * cell, oy + Math.max(ay, by) * cell - 2, s, 3);             // 위아래 문
+    ctx.globalAlpha = 1;
   }
   if (msgTimer > 0) {
     ctx.font = '15px sans-serif';
